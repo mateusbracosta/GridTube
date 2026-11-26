@@ -3,6 +3,7 @@
 - Keep the interface and user-facing documentation available in English and Brazilian Portuguese. Write commits in English.
 - Preserve real `data/` and archive mounts. Run destructive tests only against disposable libraries.
 - Read and update the project's Obsidian memory when it is available locally. Never publish vault contents, user data, credentials, or local environment files.
+- Before each application update, verify the latest stable releases of every direct Python dependency in `requirements.txt` on PyPI, update the pinned versions, rebuild, and run relevant checks. Keep pins so each delivered image remains reproducible; record dependency versions and evidence in the project memory.
 
 ## Delivering application updates
 

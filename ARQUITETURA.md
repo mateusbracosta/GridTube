@@ -13,7 +13,7 @@ Aplicação de preservação de vídeos. A aquisição consulta o YouTube quando
 | `static/` | Interface PT-BR/EN, biblioteca, catálogo paginado, páginas de canal, player e controles de faixas |
 | `Dockerfile` e `compose.yaml` | Imagem Linux com Python, Node, EJS e FFmpeg, configuração do serviço e dos diretórios persistentes |
 
-A SPA e a API usam a mesma origem. A instalação local publica `127.0.0.1:3987` por padrão. A CLI do yt-dlp roda dentro da imagem com as dependências fixadas em `requirements.txt`.
+A SPA e a API usam a mesma origem. A instalação local publica `127.0.0.1:3987` por padrão. A imagem mantém as dependências Python fixadas em `requirements.txt`; antes de cada atualização do app, confira as versões estáveis mais recentes no PyPI, atualize as fixações e valide a imagem. Isso mantém builds reproduzíveis sem depender de atualização manual após instalar a imagem. O yt-dlp também pode ser atualizado pelo painel Sistema entre versões do GridTube.
 
 ## Catálogo, canais e vídeos
 
@@ -97,11 +97,13 @@ A exclusão em lote usa `POST /api/videos/delete` com `ids` e `disk`. Canais e p
 
 Arquivos de vídeos são removidos pelo mesmo procedimento de exclusão individual. A trava de arquivos protege o lote de movimentações e publicações simultâneas. Exportações e preparação de áudio impedem a exclusão física antes de alterar o lote. Projeções M3U são atualizadas uma vez ao final, inclusive em falha parcial, e a coleção permanece até terminar a exclusão dos vídeos. Manter arquivos preserva os registros em Removidos; excluir o canal remove os vínculos ao canal sem mover os arquivos e permite restaurá-los em Avulsos. Arquivos não reconhecidos nas pastas das coleções são preservados.
 
-Os testes offline usam acervos descartáveis. No shell POSIX, rode `docker run --rm --network none -v "$PWD/tests:/tests:ro" gridtube:0.7.21 python -m unittest discover -s /tests -v`. No PowerShell, substitua `$PWD/tests` por `${PWD}/tests`.
+Os testes offline usam acervos descartáveis. No shell POSIX, rode `docker run --rm --network none -v "$PWD/tests:/tests:ro" gridtube:0.7.23 python -m unittest discover -s /tests -v`. No PowerShell, substitua `$PWD/tests` por `${PWD}/tests`.
 
 Para verificar seleção e exclusão na interface, execute `node tests/ui_collections.cjs` na raiz do projeto com Node.js 22 ou superior e Chromium/Chrome instalado. `GRIDTUBE_CHROME` pode indicar o executável. O roteiro abre um navegador sem janela, usa perfil temporário e dados sintéticos e testa seleção inicialmente oculta, clique direito nativo, menu de três pontos, teclado, limites da janela, seleção entre páginas, Shift + clique, confirmações, espera do cancelamento, criação unificada e layout móvel, sem acessar os dados da instalação.
 
-A suíte cobre publicação e recuperação da fila, cancelamento, remoção de faixas, alterações externas no acervo, exportação, restauração com rollback, personalização de coleções, validação da API e reprodução concorrente à preparação de áudio. Para testar ARM64 em outro host, construa com `docker build --platform linux/arm64 -t gridtube:0.7.21-arm64 .` e use essa plataforma e imagem no comando dos testes. A emulação verifica compatibilidade funcional; medições de desempenho da placa exigem a Orange Pi física.
+A suíte cobre publicação e recuperação da fila, cancelamento, remoção de faixas, alterações externas no acervo, exportação, restauração com rollback, personalização de coleções, validação da API e reprodução concorrente à preparação de áudio. Para testar ARM64 em outro host, construa com `docker build --platform linux/arm64 -t gridtube:0.7.23-arm64 .` e use essa plataforma e imagem no comando dos testes. A emulação verifica compatibilidade funcional; medições de desempenho da placa exigem a Orange Pi física.
+
+`GRIDTUBE_API_KEY` opcional ativa HTTP Basic para todas as rotas exceto `/healthz`. O usuário Basic é `gridtube`; a chave é a senha. Não coloque a chave em HTML ou JavaScript. Use rede confiável/VPN ou HTTPS em proxy reverso.
 
 `GET /api/system/backup` transmite um catálogo JSONL versionado. A prévia importa somente tabelas conhecidas em um SQLite temporário, valida caminhos e informa os arquivos ausentes. A restauração ou a limpeza registra uma operação pendente em `data/maintenance` e o processo do Docker reinicia. Na inicialização seguinte, o catálogo é substituído ou esvaziado em uma transação. As pastas derivadas são recriadas. A exclusão da biblioteca exige confirmação distinta da limpeza de dados e afeta apenas `library/` da montagem de acervo.
 
@@ -121,7 +123,7 @@ A biblioteca usa `GET /api/videos?summary=1` para carregar somente os dados dos 
 
 Na fila, `progress_phase`, `percent` e `progress_estimated` descrevem a fase, sua porcentagem ou `null`, e se a medida é estimada. Transferências usam bytes do yt-dlp ou contagem de fragmentos. Na montagem, o `out_time_us` do FFmpeg é comparado à duração local das faixas ou à duração estimada da origem. Mudanças de fase e conclusões são persistidas imediatamente, com até uma gravação por segundo para valores intermediários.
 
-O painel **Sistema** consulta `GET /api/system`, que mostra as versões de `yt-dlp` em uso, na imagem e pronta para ativar. `POST /api/system/yt-dlp` consulta a versão estável no PyPI e instala apenas os wheels da versão selecionada e dependências em uma pasta temporária sob `data/dependencies/yt-dlp`. Após um teste de importação, promove a pasta e grava um ponteiro para a próxima inicialização. A imagem continua com a versão fixada no `requirements.txt`. Se a versão preparada não carregar, o app registra o erro e usa a versão da imagem. No Compose, `POST /api/system/yt-dlp/restart` reinicia o processo via política do Docker. O registro persistente tem até 100 eventos e exibe os 50 mais recentes.
+O painel **Sistema** consulta `GET /api/system`, que mostra as versões de `yt-dlp` em uso, na imagem e pronta para ativar. `POST /api/system/yt-dlp` consulta a versão estável no PyPI e instala apenas os wheels da versão selecionada e dependências em uma pasta temporária sob `data/dependencies/yt-dlp`. Após um teste de importação, promove a pasta e grava um ponteiro para a próxima inicialização. Cada imagem do app é publicada com as versões estáveis mais recentes conferidas e fixadas em `requirements.txt`; as dependências diretas Python são revisadas em cada atualização do GridTube. Se a versão preparada não carregar, o app registra o erro e usa a versão da imagem. No Compose, `POST /api/system/yt-dlp/restart` reinicia o processo via política do Docker. O registro persistente tem até 100 eventos e exibe os 50 mais recentes.
 
 | Operação | Rotas principais |
 | --- | --- |
@@ -133,4 +135,4 @@ O painel **Sistema** consulta `GET /api/system`, que mostra as versões de `yt-d
 | Arquivos | `/branding/{id}/{asset}`, `/media/{id}/{asset}`, `/playback/{id}/{language}` |
 | Exclusão | `DELETE /api/videos/{id}` com `disk` booleano, `POST /api/videos/{id}/restore` |
 
-Antes de atualizar, rode `docker compose config --quiet`. Depois de `docker compose up -d --build --wait`, confira `docker compose ps` e abra o app. Para isolar falhas, use `docker compose logs --tail 80 untube`. Para testar as faixas, baixe um vídeo curto, acrescente uma faixa, troque no meio da reprodução e repita com internet bloqueada após a captura. Teste a indexação no Jellyfin separadamente.
+Antes de atualizar, rode `docker compose config --quiet`. Depois de `docker compose up -d --build --wait`, confira `docker compose ps` e abra o app. Para isolar falhas, use `docker compose logs --tail 80 gridtube`. Para testar as faixas, baixe um vídeo curto, acrescente uma faixa, troque no meio da reprodução e repita com internet bloqueada após a captura. Teste a indexação no Jellyfin separadamente.

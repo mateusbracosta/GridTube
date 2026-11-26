@@ -6,6 +6,10 @@
 
 Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet e consultar o acervo pela rede local.
 
+Etiquete canais e filtre a biblioteca por etiqueta. Em Configurações → Interface, escolha tema claro/escuro, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo.
+
+O endereço padrão é `127.0.0.1:3987`. Para usar na rede local, configure `GRIDTUBE_BIND` com o IP do computador. A autenticação HTTP Basic opcional protege interface, API e mídia: defina uma chave aleatória longa em `GRIDTUBE_API_KEY` no `.env`. O navegador solicitará usuário `gridtube` e senha igual à chave. Fora da rede local, use VPN ou HTTPS por proxy reverso.
+
 Clique no logo GridTube para voltar à biblioteca de outra tela. Se já estiver na biblioteca, o clique recarrega a página. O símbolo vermelho de grade e reprodução aparece no app e no favicon do navegador.
 
 Biblioteca, canais, Avulsos, playlists, Assistidos e Ignorados têm as abas **Vídeos**, **Shorts** e **Lives**, com Vídeos como padrão. Voltar do player preserva aba, página e filtros. O seletor **Mais recentes primeiro / Mais antigos primeiro** usa a publicação, com fallback à captura, e salva a escolha neste navegador. As abas filtram a exibição sem alterar vínculos de playlists ou arquivos.
@@ -175,6 +179,8 @@ A interface, a busca, a organização e o player usam recursos locais. A leitura
 ## Manutenção do yt-dlp
 
 Em **Configurações → Sistema**, use **Atualizar yt-dlp** para consultar a versão estável do PyPI. O GridTube testa a instalação e mostra a versão pronta. No Docker, **Reiniciar e aplicar** ativa a versão baixada. O reinício interrompe a reprodução e a fila retoma os trabalhos pendentes. A atualização fica no volume `data/`. Consulte o **Registro de atividade** para ver resultados e falhas recentes.
+
+Cada imagem do GridTube inclui as dependências Python diretas fixadas nas versões estáveis mais recentes do PyPI conferidas para aquela atualização do app. Assim, a imagem instalada é reproduzível sem carregar dependências desatualizadas; o yt-dlp também pode ser atualizado entre versões do app em **Configurações → Sistema**.
 
 ## Backup, restauração e limpeza
 

@@ -253,6 +253,7 @@ const translations = {
   opening: ["Abrindo vídeo…","Opening video…"],
   watchUnavailable: ["Este vídeo não está disponível na biblioteca.","This video is unavailable in the library."],
   upNext: ["A seguir","Up next"],
+  autoPlay: ["Reprodução automática da playlist","Playlist autoplay"],
   moreTracks: ["Mais faixas","More tracks"],
   showDescription: ["Ver descrição completa","Show full description"],
   hideDescription: ["Recolher descrição","Collapse description"],
@@ -378,6 +379,10 @@ let scope = "", search = "", page = 1, lastRequest = 0, prior = "", displayed = 
 let contentKind = "videos";
 let hideShorts = localStorage.getItem("gridtube.hideShorts")==="true";
 let hideLives = localStorage.getItem("gridtube.hideLives")==="true";
+let autoAdvance = localStorage.getItem("gridtube.autoAdvance")==="true";
+let theme = localStorage.getItem("gridtube.theme")==="light"?"light":"dark";
+let cardDensity = localStorage.getItem("gridtube.cardDensity")==="compact"?"compact":"comfortable";
+let channelTag = localStorage.getItem("gridtube.channelTag")||"";
 let libraryFilters = new Set();
 let sortOrder = localStorage.getItem("gridtube.sort")==="oldest"?"oldest":"newest";
 const selectedVideos = new Map();
@@ -428,6 +433,8 @@ function debounced(fn) {
 function shell() {
   disposeWatch();
   document.documentElement.lang = locale;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.density = cardDensity;
   const mark = `<img class="mark" src="/static/icon.svg" alt="">`;
   app.innerHTML = `<div class="shell"><aside class="sidebar"><a class="brand" href="/" data-action="home" aria-label="${t("library")}" title="${t("library")}">${mark}<span class="brand-name">${appName}</span></a>
     <nav id="navigation"></nav><div class="nav-add">${btn("addChannel",t("addChannel"),"plus")}${btn("settings",t("settings"),"settings","flat")}</div></aside>
@@ -456,7 +463,7 @@ function watchPath() {
   return /^\/watch\/([A-Za-z0-9_-]{11})\/?$/.exec(location.pathname)?.[1];
 }
 function libraryView() {
-  return {scope,search,page,contentKind,filters:[...libraryFilters],scroll:window.scrollY};
+  return {scope,search,page,contentKind,filters:[...libraryFilters],channelTag,scroll:window.scrollY};
 }
 function rememberLibrary() {
   history.replaceState({library:libraryView()},"","/");
@@ -479,7 +486,7 @@ function showLibrary(target, query="") {
 function openWatch(id) {
   if (watchPath()===id) return;
   if (!watchPath()) rememberLibrary();
-  history.pushState({watchFromApp:true},"",`/watch/${encodeURIComponent(id)}`);
+  history.pushState({watchFromApp:true,playlistScope:scope.startsWith("playlist:")?scope:""},"",`/watch/${encodeURIComponent(id)}`);
   showLocation(true);
 }
 async function showLocation(autoplay=false, restore=false) {
@@ -497,6 +504,7 @@ async function showLocation(autoplay=false, restore=false) {
     const previous = restore && history.state?.library;
     if (previous) {
       ({scope,search,page}=previous);
+      channelTag=previous.channelTag??channelTag;
       contentKind=["videos","shorts","streams"].includes(previous.contentKind)?previous.contentKind:"videos";
       libraryFilters=new Set((previous.filters||[]).filter(value=>["new","today","week","unwatched","progress"].includes(value)));
       get("search").value=search;
@@ -526,15 +534,21 @@ async function showLocation(autoplay=false, restore=false) {
 
 async function loadNext(item, player) {
   const query = new URLSearchParams({summary:"1"});
+  query.set("sort",sortOrder);
+  const playlistScope=history.state?.playlistScope||"";
+  if(playlistScope) query.set("scope",playlistScope);
   applyVisibility(query);
-  const {videos} = await api(`/videos?${query}`);
-  const available = videos.filter(video=>video.id!==item.id);
-  const preferred = item.channel_id ? available.filter(video=>video.channel_id===item.channel_id) : [];
-  const next = [...preferred,...available.filter(video=>!preferred.includes(video))].slice(0,7);
+  const {videos,total} = await api(`/videos?${query}&page=1`);
+  let ordered=videos;
+  if(playlistScope&&total>60){const pages=Math.ceil(total/60);ordered=[...videos];for(let page=2;page<=pages;page++){const batch=await api(`/videos?${query}&page=${page}`);ordered.push(...batch.videos);}}
+  let available = ordered.filter(video=>video.id!==item.id);
+  if(playlistScope){const index=ordered.findIndex(video=>video.id===item.id);available=index<0?[]:ordered.slice(index+1);}
+  const preferred = !playlistScope&&item.channel_id ? available.filter(video=>video.channel_id===item.channel_id) : [];
+  const next = playlistScope?available.slice(0,7):[...preferred,...available.filter(video=>!preferred.includes(video))].slice(0,7);
   if (get("player")!==player) return;
   const rail = get("watch-next");
   if (!next.length) { rail.replaceChildren();rail.hidden=true;get("watch-layout").classList.remove("has-next");return; }
-  rail.innerHTML = `<h2>${t("upNext")}</h2>`+next.map(v=>`<a class="next-card" href="/watch/${v.id}" data-action="watch" data-value="${v.id}">
+  rail.innerHTML = `<header class="watch-next-header"><h2>${t("upNext")}</h2>${playlistScope?`<label class="watch-next-switch" title="${t("autoPlay")}"><input type="checkbox" class="watch-next-toggle" data-action="toggleAutoAdvance" aria-label="${t("autoPlay")}" ${autoAdvance?"checked":""}><span class="watch-next-track" aria-hidden="true"></span></label>`:""}</header>`+next.map(v=>`<a class="next-card" href="/watch/${v.id}" data-action="watch" data-value="${v.id}">
     <span class="next-poster">${v.thumbnail?`<img src="${asset(v.id,v.thumbnail)}" alt="" loading="lazy">`:icon("play")}
     ${v.duration?`<span class="timed">${duration(v.duration)}</span>`:""}</span>
     <span class="next-text"><strong>${esc(v.title)}</strong><small>${esc(originName(v))}</small>${newBadge(v)}</span>
@@ -565,7 +579,7 @@ function channelPage(channel, actions) {
   return `<section class="channel-page">
     <div class="channel-cover">${profile.banner ? `<img src="${branding(channel,profile.banner)}" alt="">` : ""}</div>
     <div class="channel-identity">${channelAvatar(channel,"large")}
-      <div><h1>${esc(channel.name)}</h1>${handle?`<p class="muted">${esc(handle)}</p>`:""}
+      <div><h1>${esc(channel.name)}</h1>${handle?`<p class="muted">${esc(handle)}</p>`:""}${channel.tags?.length?`<p class="channel-tags">${channel.tags.map(tag=>`<span>${esc(tag)}</span>`).join("")}</p>`:""}
       ${description?`<details class="channel-description"><summary>${esc(description.split("\n")[0])}</summary><p>${esc(description)}</p></details>`:""}
       <div class="channel-actions">${actions}</div></div>
     </div>
@@ -587,7 +601,7 @@ function nav() {
   const html = `<div class="nav">${item("",t("library"),"library")}${item("ignored",t("ignored"),"eyeOff")}${item("watched",t("watched"),"eye")}${item("inbox",t("inbox"),"inbox")}
     ${item("downloads",t("downloads")+(pending?` · ${pending}`:""),"download")}${state.counts.removed||scope==="removed"?item("removed",t("removed"),"inbox"):""}</div>
     <div class="nav-head">${t("channels")}${btn("localChannel",t("localChannel"),"plus","flat icon-only")}</div>
-    <div class="nav">${state.channels.map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc(c.name)}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}</span></button>`).join("")}</div>
+    <div class="nav">${state.channels.map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
     <div class="nav-head">${t("playlists")}${btn("addPlaylist",t("addPlaylist"),"plus","flat icon-only")}</div>
     <div class="nav">${state.playlists.map(p=>`<button type="button" class="${!watchPath()&&scope===`playlist:${p.id}`?"active":""}"
       data-action="scope" data-value="playlist:${p.id}" title="${esc(p.name)}" aria-label="${esc(p.name)}">
@@ -637,6 +651,7 @@ async function loadLibrary() {
   if (!visibleKinds().includes(contentKind)) contentKind="videos";
   if (hasTabs) query.set("kind",contentKind);
   if (!["downloads","removed"].includes(scope)) applyVisibility(query);
+  if(channelTag&&!["downloads","removed"].includes(scope))query.set("channel_tag",channelTag);
   query.set("sort",sortOrder);
   if (!["downloads","removed"].includes(scope)) {
     for (const filter of libraryFilters) query.append("filter",filter);
@@ -646,10 +661,10 @@ async function loadLibrary() {
     const {videos,total} = await api(`/videos?${query}`);
     if (id!==lastRequest) return;
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
-    const signature = JSON.stringify([scope,search,page,contentKind,hideShorts,hideLives,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
+    const signature = JSON.stringify([scope,search,page,contentKind,hideShorts,hideLives,channelTag,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
     if (prior===signature) return;
     prior=signature; displayed=videos;
-    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${hideShorts}\n${hideLives}\n${[...libraryFilters].sort()}\n${sortOrder}`;
+    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${hideShorts}\n${hideLives}\n${channelTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
     if (selectionContext!==context) { selectedVideos.clear(); lastSelectedVideo=null; selectionContext=context; }
     const channel = scope.startsWith("channel:") && channelOf(scope.slice(8));
     const playlist = scope.startsWith("playlist:") && state.playlists.find(p => p.id===scope.slice(9));
@@ -672,13 +687,16 @@ async function loadLibrary() {
     closeSelectionMenu();
     const tabs = hasTabs ? `<nav class="content-tabs" aria-label="${t("contentTabs")}">${visibleKinds().map(kind=>
       `<button type="button" data-action="contentKind" data-value="${kind}" aria-pressed="${contentKind===kind}">${t(kind)}</button>`).join("")}</nav>` : "";
+    const tagOptions=[...new Set(state.channels.flatMap(channel=>channel.tags||[]))].sort((a,b)=>a.localeCompare(b));
+    const tagFilter=tagOptions.length?`<select id="channel-tag-filter" aria-label="${locale==="en"?"Filter by channel tag":"Filtrar por etiqueta de canal"}"><option value="">${locale==="en"?"All channel tags":"Todas as etiquetas"}</option>${tagOptions.map(tag=>option(tag,tag,channelTag)).join("")}</select>`:"";
     const filters=!["downloads","removed"].includes(scope)?`<div class="feed-filters" role="group" aria-label="${t("combineFilters")}" title="${t("combineFilters")}">
       ${[["all","all"],["new","filterNew"],["today","filterToday"],["week","filterWeek"],["unwatched","filterUnwatched"],["progress","filterProgress"]].map(([value,label])=>
         `<button type="button" data-action="libraryFilter" data-value="${value}" aria-pressed="${value==="all"?!libraryFilters.size:libraryFilters.has(value)}">${t(label)}</button>`).join("")}
-      </div>`:"";
+      ${tagFilter}</div>`:"";
     const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${["newest","oldest"].map(value=>option(value,t(value),sortOrder)).join("")}</select>`:"";
     get("library").innerHTML = head + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + (videos.length||selectedVideos.size?selectionToolbar():"") + results + pages(page,total,60,"page");
     if (get("library-order")) get("library-order").onchange=async event=>{sortOrder=event.target.value;localStorage.setItem("gridtube.sort",sortOrder);page=1;rememberLibrary();await loadLibrary();};
+    if(get("channel-tag-filter"))get("channel-tag-filter").onchange=async event=>{channelTag=event.target.value;localStorage.setItem("gridtube.channelTag",channelTag);page=1;rememberLibrary();await loadLibrary();};
     updateSelection();
     if (channel?.source&&!channel.profile?.locale_available) {
       const key=`${channel.id}:${locale}`;
@@ -814,6 +832,8 @@ function openSettings() {
       <p role="alert"></p><button class="accent" type="submit">${t("save")}</button></form>
     <form id="settings-interface" class="stack" hidden><h3>${t("interface")}</h3>
       ${checked("hideShorts",t("hideShorts"),hideShorts)}${checked("hideLives",t("hideLives"),hideLives)}
+      <label>${locale==="en"?"Theme":"Tema"}<select name="theme"><option value="dark" ${theme==="dark"?"selected":""}>${locale==="en"?"Dark":"Escuro"}</option><option value="light" ${theme==="light"?"selected":""}>${locale==="en"?"Light":"Claro"}</option></select></label>
+      <label>${locale==="en"?"Card density":"Densidade dos cartões"}<select name="cardDensity"><option value="comfortable" ${cardDensity==="comfortable"?"selected":""}>${locale==="en"?"Comfortable":"Confortável"}</option><option value="compact" ${cardDensity==="compact"?"selected":""}>${locale==="en"?"Compact":"Compacta"}</option></select></label>
       <p class="note">${t("visibilityHelp")}</p><p role="alert"></p><button class="accent" type="submit">${t("save")}</button></form>
     <div id="settings-system" class="stack" hidden>
       <section class="system-card"><h3>${t("backupTitle")}</h3><p class="note">${t("backupHelp")}</p>
@@ -842,7 +862,10 @@ function openSettings() {
   bind("settings-downloads",async data=>{await api("/settings","PUT",readPrefs(data));await finish();});
   bind("settings-interface",async data=>{
     hideShorts=data.has("hideShorts");hideLives=data.has("hideLives");
+    theme=data.get("theme")==="light"?"light":"dark";cardDensity=data.get("cardDensity")==="compact"?"compact":"comfortable";
     localStorage.setItem("gridtube.hideShorts",String(hideShorts));localStorage.setItem("gridtube.hideLives",String(hideLives));
+    localStorage.setItem("gridtube.theme",theme);localStorage.setItem("gridtube.cardDensity",cardDensity);
+    document.documentElement.dataset.theme=theme;document.documentElement.dataset.density=cardDensity;
     page=1;prior="";
     if (!visibleKinds().includes(contentKind)) contentKind="videos";
     if (!watchPath()) rememberLibrary();
@@ -1112,6 +1135,7 @@ function editChannel(channel, videoId) {
   const auto = channel ? `${checked("auto",t("auto"),channel.auto)}<small>${t("autoNote")}</small>` : "";
   simple(channel?"edit":"localChannel",`${field("name",channel?.name,"required maxlength=100")}
     ${channel?field("channelUrl",channel.source,"type=url"):""}
+    <label>${locale==="en"?"Tags (comma-separated)":"Etiquetas (separadas por vírgula)"}<input name="tags" maxlength="960" value="${esc((channel?.tags||[]).join(", "))}" placeholder="${locale==="en"?"e.g. science, music":"ex.: ciência, música"}"></label>
     ${channel?.source?field("titleFilter",channel.title_filter,`maxlength="120" placeholder="${t("titleExample")}"`):""}
     ${!channel?.source?collectionFields(channel,"folder"):""}
     <label>${t("channelDescription")}<textarea name="description" maxlength="5000" rows="3">${esc(channel?.custom_description||"")}</textarea></label>
@@ -1120,6 +1144,7 @@ function editChannel(channel, videoId) {
       {name:data.get("name"),overrides:readPrefs(data),auto:data.has("auto"),description:data.get("description"),
         title_filter:data.get("titleFilter") ?? channel?.title_filter ?? "",
         ...(!channel?.source?{appearance:readAppearance(data)}:{}),
+        tags:data.get("tags").split(",").map(tag=>tag.trim()).filter(Boolean),
         ...(channel?{source:data.get("channelUrl")}:{})});
     if (videoId) {
       createdId=result.id;
@@ -1451,7 +1476,7 @@ function watch(item, initialJobs=[], autoplay=false) {
   player.ontimeupdate = ()=>{if(Math.abs(player.currentTime-last)>=10) update(player.currentTime);};
   player.onseeked = ()=>update(player.currentTime);
   player.onpause = ()=>update(player.ended?0:player.currentTime);
-  player.onended = ()=>{update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));};
+  player.onended = ()=>{update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
 
   async function queue(kind,code,retry=false) {
     const result = await api(endpoint,"POST",{kind,code,retry});
@@ -1859,6 +1884,11 @@ async function act(action,value) {
     }
     case "link": downloadByLink();break;
     case "settings": openSettings();break;
+    case "toggleAutoAdvance":
+      autoAdvance=!autoAdvance;
+      localStorage.setItem("gridtube.autoAdvance",String(autoAdvance));
+      if (get("player") && watchVideo) loadNext(watchVideo,get("player")).catch(error=>flash(t(error.message)));
+      break;
     case "settingsTab": settingsTab(value);break;
     case "updateDependency": await runMaintenance(false);break;
     case "restartDependency": await runMaintenance(true);break;

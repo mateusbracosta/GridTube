@@ -47,6 +47,8 @@ def load_backup(upload, target, schema, validate):
                 row.setdefault("unopened_auto", 0)
                 row.setdefault("watched", 0)
                 row.setdefault("ignored", 0)
+            if table == "channel" and isinstance(row, dict):
+                row.setdefault("tags", "[]")
             if table not in columns or not isinstance(row, dict) or set(row) != set(columns[table]):
                 raise ValueError("backup_invalid")
             if validate(table, row):

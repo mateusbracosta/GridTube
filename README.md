@@ -10,6 +10,7 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 - Set **Maximum resolution** globally, by channel, or for a single link. This limit applies to both **Compact** and **Original quality**. Compact finds a smaller variant at the best resolution and frame rate within the limit; Original follows the source's quality preference within the same limit. **Best available (no limit)** removes the resolution cap. The main audio and video streams are copied from YouTube.
 - Save preferred audio and subtitle languages. Find and download additional tracks from the player when the source offers them.
 - Organize videos into channels and playlists. The interface supports English and Brazilian Portuguese.
+- Add tags to channels and filter the library by tag. Choose light or dark theme and compact or comfortable cards in Interface settings. Optional playlist auto-advance stops at the last item.
 
 ## Run with Docker
 
@@ -21,7 +22,7 @@ cd GridTube
 docker compose up -d --build --wait
 ~~~
 
-Open [GridTube](http://localhost:3987). The default bind address is 127.0.0.1. To use it on a trusted local network, set `GRIDTUBE_BIND` to your host's LAN IP address. `GRIDTUBE_PORT` changes the host port. GridTube currently has no user authentication.
+Open [GridTube](http://localhost:3987). The default bind address is 127.0.0.1. To use it on a trusted local network, set `GRIDTUBE_BIND` to your host's LAN IP address. `GRIDTUBE_PORT` changes the host port. Optional HTTP Basic authentication protects the UI, API and media routes: set a long random `GRIDTUBE_API_KEY` in `.env`; the browser will request credentials (username `gridtube`, password the key). Keep the service behind a trusted network or VPN; use HTTPS through a reverse proxy outside the LAN.
 
 Click the GridTube logo to return to the library from another screen. Clicking it while already in the library reloads the page. The red grid-and-play symbol is used in the app and its browser favicon.
 
@@ -115,6 +116,8 @@ The media files stay in the archive. To move to a new host, copy the archive bef
 ## Update or move the library
 
 Under **Settings → System**, choose **Update yt-dlp** to check the stable PyPI release. GridTube keeps the active version until the new version has passed an import check and the app restarts. Choose **Restart and apply** in Docker when a version is ready. A restart interrupts playback and resumes queued work. The activity log shows recent update results and errors. The installed update is stored in the `data/` volume and survives container recreation.
+
+Each GridTube image ships with direct Python dependencies pinned to the latest stable PyPI releases checked for that app update. This keeps installed images reproducible without carrying stale bundled dependencies; yt-dlp can also be updated between app releases from **Settings → System**.
 
 After updating the source, run the same Docker Compose command. The `data/` directory and the archive folder are bind-mounted and survive container recreation. Stop the service before copying both directories for a full migration. For an offline installation, also bring your Compose file and an image exported with Docker for the target machine's architecture.
 

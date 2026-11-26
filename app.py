@@ -1,4 +1,6 @@
 import hashlib
+import base64
+import hmac
 import json
 import logging
 import math
@@ -75,7 +77,7 @@ CREATE TABLE IF NOT EXISTS system_event (
 CREATE TABLE IF NOT EXISTS channel (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT NOT NULL, source TEXT UNIQUE,
     overrides TEXT NOT NULL, auto INTEGER DEFAULT 0, next_sync INTEGER NOT NULL DEFAULT 0,
-    baseline INTEGER NOT NULL DEFAULT 0, title_filter TEXT NOT NULL DEFAULT ''
+    baseline INTEGER NOT NULL DEFAULT 0, title_filter TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS playlist (id TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS channel_style (
@@ -285,6 +287,8 @@ class Archive:
             db.executescript(SCHEMA)
             if "title_filter" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
                 db.execute("ALTER TABLE channel ADD COLUMN title_filter TEXT NOT NULL DEFAULT ''")
+            if "tags" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
+                db.execute("ALTER TABLE channel ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
             if "playlists_state" not in {row["name"] for row in db.execute("PRAGMA table_info(scan)")}:
                 db.execute("ALTER TABLE scan ADD COLUMN playlists_state TEXT NOT NULL DEFAULT 'idle'")
                 db.execute("UPDATE scan SET state='stale' WHERE state='ready'")
@@ -1755,6 +1759,25 @@ def create_app(data=None, root=None, workers=True):
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
     archive = Archive(data or os.environ.get("DATA_DIR", "./data"),
                       root or os.environ.get("ARCHIVE_DIR", "./archive"))
+    api_key = os.environ.get("GRIDTUBE_API_KEY", "").strip()
+    if api_key:
+        @app.before_request
+        def require_api_key():
+            if request.path == "/healthz":
+                return None
+            header = request.headers.get("Authorization", "")
+            try:
+                scheme, token = header.split(" ", 1)
+                if scheme.lower() != "basic":
+                    raise ValueError("invalid_auth_scheme")
+                supplied = base64.b64decode(token, validate=True).decode("utf-8")
+                password = supplied.split(":", 1)[1] if ":" in supplied else ""
+            except (ValueError, UnicodeError, IndexError):
+                password = ""
+            if not hmac.compare_digest(password.encode(), api_key.encode()):
+                return Response("Authentication required", 401,
+                                {"WWW-Authenticate": 'Basic realm="GridTube", charset="UTF-8"',
+                                 "Cache-Control": "no-store"})
     app.extensions["archive"] = archive
     if workers:
         threading.Thread(target=archive.worker, daemon=True, name="download").start()
@@ -1828,6 +1851,7 @@ def create_app(data=None, root=None, workers=True):
                      LEFT JOIN channel_style s ON c.id=s.id ORDER BY c.name COLLATE NOCASE"""):
                 channel = dict(row)
                 channel["overrides"] = json.loads(row["overrides"])
+                channel["tags"] = json.loads(row["tags"] or "[]")
                 channel["profile"] = localized_profile(json.loads(row["profile"]), requested_profile_locale()) if row["profile"] else {}
                 style = {"icon": channel.pop("icon") or "folder", "color": channel.pop("color") or "#bebebe"}
                 channel["appearance"] = None if channel["source"] else style
@@ -2051,6 +2075,10 @@ def create_app(data=None, root=None, workers=True):
                                              preferences(data.get("overrides", {}), partial=True),
                                              bool(source and data.get("auto") is True),
                                              checked_rule(data.get("title_filter", "")))
+            tags = data.get("tags", [])
+            if not isinstance(tags, list) or len(tags) > 30 or any(not isinstance(tag, str) or not tag.strip() or len(tag.strip()) > 32 for tag in tags):
+                raise ValueError("invalid_tags")
+            db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(sorted({tag.strip() for tag in tags}, key=str.casefold)), channel["id"]))
             if not source and "appearance" in data:
                 save_collection_appearance(db, "channel_style", channel["id"], data["appearance"])
             if data.get("description"):
@@ -2076,6 +2104,11 @@ def create_app(data=None, root=None, workers=True):
         data = body()
         with archive.files_lock, archive.db() as db:
             channel = archive.channel(db, channel_id)
+            if "tags" in data:
+                tags = data["tags"]
+                if not isinstance(tags, list) or len(tags) > 30 or any(not isinstance(tag, str) or not tag.strip() or len(tag.strip()) > 32 for tag in tags):
+                    raise ValueError("invalid_tags")
+                db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(sorted({tag.strip() for tag in tags}, key=str.casefold)), channel_id))
             auto = int(bool(channel["source"]) and data.get("auto") is True)
             db.execute("""UPDATE channel SET name=?,overrides=?,auto=?,
                           next_sync=CASE WHEN auto<>? THEN 0 ELSE next_sync END,
@@ -2258,6 +2291,12 @@ def create_app(data=None, root=None, workers=True):
         elif scope.startswith("playlist:"):
             where += " AND id IN (SELECT video_id FROM playlist_item WHERE playlist_id=?)"
             params.append(scope.split(":", 1)[1])
+        tag = request.args.get("channel_tag", "").strip()
+        if tag:
+            if len(tag) > 32:
+                raise ValueError("invalid_tags")
+            where += " AND channel_id IN (SELECT c.id FROM channel c,json_each(c.tags) t WHERE t.value=?)"
+            params.append(tag)
         if request.args.get("hide_watched") == "1" and scope != "watched":
             where += " AND watched=0"
         page = min(1000000, max(1, request.args.get("page", 1, type=int)))
