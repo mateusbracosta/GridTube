@@ -21,6 +21,26 @@ class FeedSettingsTests(unittest.TestCase):
         self.archive = self.app.extensions["archive"]
         self.channel = self.client.post("/api/channels", json={"name": "Fixture"}).json["id"]
 
+    def test_playlist_can_be_renamed_and_refreshes_its_export_folder(self):
+        playlist_id = self.client.post("/api/playlists", json={"name": "Old name"}).json["id"]
+        previous = self.archive.playlist_directory / f"{collector.safe_name('Old name')} [{playlist_id}]"
+        marker = previous / "keep.txt"
+        marker.write_text("user file", encoding="utf-8")
+        response = self.client.put(f"/api/playlists/{playlist_id}", json={
+            "name": "New name", "appearance": {"icon": "music", "color": "#123456"}
+        })
+        self.assertEqual(response.status_code, 200, response.json)
+        current = self.archive.playlist_directory / f"{collector.safe_name('New name')} [{playlist_id}]"
+        self.assertTrue((current / "playlist.m3u8").is_file())
+        self.assertFalse((previous / "playlist.m3u8").exists())
+        self.assertEqual(marker.read_text(encoding="utf-8"), "user file")
+        with self.archive.db() as db:
+            row = db.execute("SELECT name FROM playlist WHERE id=?", (playlist_id,)).fetchone()
+            style = db.execute("SELECT icon,color FROM playlist_style WHERE id=?", (playlist_id,)).fetchone()
+        self.assertEqual(row["name"], "New name")
+        self.assertEqual((style["icon"], style["color"]), ("music", "#123456"))
+        self.assertEqual(self.client.put(f"/api/playlists/{playlist_id}", json={"name": "  "}).status_code, 400)
+
     def add(self, n, state="ready", date="20261120", age=0, watched=0, new=0, downloaded=None):
         video_id = f"item{n:07d}"
         self.client.post("/api/downloads", json={"url": f"https://youtu.be/{video_id}", "channel": self.channel})

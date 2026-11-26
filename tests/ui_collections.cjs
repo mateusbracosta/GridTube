@@ -91,6 +91,9 @@ const server = require('node:http').createServer((req,res)=>{
       const row={...data,id:'abc1230004'};
       state.playlists.push(row);return json({id:row.id});
     }
+    if (req.method==='PUT'&&url.pathname==='/api/playlists/'+playlist.id) {
+      Object.assign(playlist,data);return json({ok:true});
+    }
     if (req.method==='DELETE'&&url.pathname==='/api/playlists/'+playlist.id) {
       state.playlists=state.playlists.filter(p=>p.id!==playlist.id);videos=[];
       return json({pending:false,removed:data.ids.length});
@@ -258,11 +261,16 @@ async function run() {
     assert.equal(requests.filter(r=>r.path.endsWith('/move')).at(-1).data.channel,'abc1230003');
     await click('[data-action=organize]');
     await evaluate('const playlistSelect=document.querySelector("#add-to select");playlistSelect.value="__new__";playlistSelect.dispatchEvent(new Event("change"))');
-    await evaluate('document.querySelector("#simple [name=name]").value="New playlist";document.querySelector("#simple button[type=submit]").click()');
+    await evaluate('document.querySelector("#simple [name=playlistName]").value="New playlist";document.querySelector("#simple button[type=submit]").click()');
     await until(()=>evaluate('!document.querySelector("dialog").open'),'Create and add did not finish');
     assert.ok(requests.find(r=>r.path==='/api/playlists'&&r.method==='POST').data.video);
     await click('[data-value="playlist:abc1230002"]');
     await until(()=>evaluate('Boolean(document.querySelector("[data-action=deletePlaylist]"))'),'Playlist actions unavailable');
+    await click('[data-action=editPlaylist]');
+    assert.equal(await evaluate('document.querySelector("#simple [name=playlistName]")?.value'),'Collection');
+    await evaluate('document.querySelector("#simple [name=playlistName]").value="Renamed collection";document.querySelector("#simple button[type=submit]").click()');
+    await until(()=>evaluate('!document.querySelector("dialog").open'),'Playlist rename did not finish');
+    assert.ok(requests.find(r=>r.path==='/api/playlists/abc1230002'&&r.method==='PUT'&&r.data.name==='Renamed collection'));
     assert.equal(await evaluate('document.querySelectorAll(".content-tabs button").length'),3);
     await click('[data-action=contentKind][data-value=shorts]');
     await until(()=>evaluate('document.querySelectorAll(".card").length===1&&document.querySelector(".card").dataset.videoId==="short000001"'),'Playlist Shorts unavailable');

@@ -138,6 +138,23 @@ const translations = {
   noJobs: ["A fila está vazia.","The queue is empty."],
   url: ["Link do YouTube","YouTube link"],
   channelUrl: ["Link do canal no YouTube","YouTube channel link"],
+  channelOrganization: ["Organização","Organization"],
+  channelOrganizationHelp: ["O nome e as etiquetas ajudam a identificar e filtrar este canal no GridTube.","The name and tags help identify and filter this channel in GridTube."],
+  channelSource: ["Origem e acompanhamento","Source and monitoring"],
+  channelSourceHelp: ["O link define o canal consultado. O acompanhamento adiciona novos envios à fila; a primeira consulta não enfileira o catálogo antigo.","This link defines the channel to scan. Monitoring adds new uploads to the queue; its first check does not queue the existing catalog."],
+  channelPresentation: ["Apresentação","Presentation"],
+  channelPresentationHelp: ["A descrição aparece na página do canal e não afeta downloads.","The description appears on the channel page and does not affect downloads."],
+  channelAppearanceHelp: ["Muda somente o ícone e a cor exibidos no GridTube.","Changes only the icon and color shown in GridTube."],
+  channelDownloadSection: ["Regras de download","Download rules"],
+  channelDownloadHelp: ["Aplicam-se a novas capturas deste canal. As preferências substituem o padrão global; as regras de Shorts e Lives também limitam seleções manuais. Arquivos existentes não são alterados.","These apply to new captures from this channel. Preferences override global defaults; Shorts and Live stream rules also limit manual selections. Existing files are unchanged."],
+  channelNameHelp: ["Nome mostrado para este canal no GridTube.","Name shown for this channel in GridTube."],
+  tags: ["Etiquetas (separadas por vírgula)","Tags (comma-separated)"],
+  tagsPlaceholder: ["ex.: ciência, música","e.g. science, music"],
+  tagsHelp: ["Servem para organizar e filtrar canais. Não mudam downloads nem arquivos.","Used to organize and filter channels. They do not change downloads or files."],
+  channelDescriptionHelp: ["Texto exibido na página do canal. Não interfere nos downloads.","Text shown on the channel page. It does not affect downloads."],
+  titleFilterHelp: ["Só inclui vídeos cujo título contenha este trecho. Vale para a seleção manual e o acompanhamento automático; não altera arquivos já salvos.","Only includes videos whose titles contain this text. Applies to manual selections and monitoring; saved files are unchanged."],
+  playlistName: ["Nome da playlist","Playlist name"],
+  playlistNameHelp: ["Altera o nome no GridTube e na pasta de playlist exportada. Os vídeos e suas pastas não são movidos.","Changes the name in GridTube and the exported playlist folder. Videos and their folders are not moved."],
   startScan: ["Ver catálogo","Load catalog"],
   name: ["Nome","Name"],
   browse: ["Selecionar vídeos","Select videos"],
@@ -175,8 +192,8 @@ const translations = {
   exclude: ["Não baixar Shorts","Do not download Shorts"],
   only: ["Somente Shorts","Shorts only"],
   auto: ["Baixar novos uploads automaticamente","Automatically download new uploads"],
-  autoNote: ["A primeira consulta automática define o ponto de partida.","The first automatic check establishes a starting point."],
-  configNote: ["As preferências do canal substituem os padrões globais. As regras de Shorts e Lives também valem para a seleção manual.","Channel preferences override global defaults. Shorts and Live stream rules also apply to manual selections."],
+  autoNote: ["Adiciona novos envios à fila. A primeira consulta define o ponto de partida e não baixa o catálogo antigo.","Adds new uploads to the queue. The first check establishes a starting point and does not download the existing catalog."],
+  configNote: ["Afetam novas capturas deste canal e substituem os padrões globais. As regras de Shorts e Lives também limitam a seleção manual; os arquivos existentes não mudam.","Affect new captures from this channel and override global defaults. Shorts and Live stream rules also limit manual selections; existing files are unchanged."],
   channel: ["Canal","Channel"],
   playlist: ["Playlist","Playlist"],
   organize: ["Organizar vídeo","Organize video"],
@@ -676,7 +693,7 @@ async function loadLibrary() {
       <div class="hero-content">${hero?newBadge(hero):""}<h1>${esc(hero?.title||t("title"))}</h1><p>${esc(hero?.source_channel||t(hero?"recent":"intro"))}</p>
       ${hero?btn("watch",t("play"),"play","accent",hero.id):btn("addChannel",t("addChannel"),"plus","accent")}
       </div></section><div class="section-head"><h2>${t("recent")}</h2></div>` :
-      channel ? channelPage(channel,actions) : `<div class="page-head"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${playlist?
+      channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${playlist?
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
         <a class="accent" href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
@@ -1132,14 +1149,23 @@ async function finish(message=t("done")) {
 }
 function editChannel(channel, videoId) {
   let createdId = null;
-  const auto = channel ? `${checked("auto",t("auto"),channel.auto)}<small>${t("autoNote")}</small>` : "";
-  simple(channel?"edit":"localChannel",`${field("name",channel?.name,"required maxlength=100")}
-    ${channel?field("channelUrl",channel.source,"type=url"):""}
-    <label>${locale==="en"?"Tags (comma-separated)":"Etiquetas (separadas por vírgula)"}<input name="tags" maxlength="960" value="${esc((channel?.tags||[]).join(", "))}" placeholder="${locale==="en"?"e.g. science, music":"ex.: ciência, música"}"></label>
-    ${channel?.source?field("titleFilter",channel.title_filter,`maxlength="120" placeholder="${t("titleExample")}"`):""}
-    ${!channel?.source?collectionFields(channel,"folder"):""}
+  const organization = `<fieldset class="channel-section"><legend>${t("channelOrganization")}</legend>
+    <p class="note">${t("channelOrganizationHelp")}</p>${field("name",channel?.name,"required maxlength=100")}
+    <small class="note">${t("channelNameHelp")}</small>
+    <label>${t("tags")}<input name="tags" maxlength="960" value="${esc((channel?.tags||[]).join(", "))}" placeholder="${t("tagsPlaceholder")}"></label>
+    <small class="note">${t("tagsHelp")}</small></fieldset>`;
+  const source = channel?.source ? `<fieldset class="channel-section"><legend>${t("channelSource")}</legend>
+    <p class="note">${t("channelSourceHelp")}</p>${field("channelUrl",channel.source,"type=url")}
+    ${checked("auto",t("auto"),channel.auto)}<small class="note">${t("autoNote")}</small></fieldset>` : "";
+  const presentation = `<fieldset class="channel-section"><legend>${t("channelPresentation")}</legend>
+    <p class="note">${t("channelPresentationHelp")}</p>
     <label>${t("channelDescription")}<textarea name="description" maxlength="5000" rows="3">${esc(channel?.custom_description||"")}</textarea></label>
-    <p class="note">${t("configNote")}</p>${prefs(channel?.overrides||{},true,{inherited:state.settings})}${auto}`,"save",async data=>{
+    ${!channel?.source?`<small class="note">${t("channelAppearanceHelp")}</small>${collectionFields(channel,"folder")}`:""}</fieldset>`;
+  const titleFilter = channel?.source ? `<label>${t("titleFilter")}<input name="titleFilter" maxlength="120" value="${esc(channel.title_filter||"")}" placeholder="${t("titleExample")}"></label><small class="note">${t("titleFilterHelp")}</small>` : "";
+  const downloads = `<fieldset class="channel-section"><legend>${t("channelDownloadSection")}</legend>
+    <p class="note">${t("channelDownloadHelp")}</p>${titleFilter}
+    ${prefs(channel?.overrides||{},true,{inherited:state.settings})}</fieldset>`;
+  simple(channel?"edit":"localChannel",organization+source+presentation+downloads,"save",async data=>{
     const result=createdId?{id:createdId}:await api(channel?`/channels/${channel.id}`:"/channels",channel?"PUT":"POST",
       {name:data.get("name"),overrides:readPrefs(data),auto:data.has("auto"),description:data.get("description"),
         title_filter:data.get("titleFilter") ?? channel?.title_filter ?? "",
@@ -1171,10 +1197,10 @@ function readAppearance(data) {
 }
 function editPlaylist(playlist, videoId) {
   simple(playlist?"customizeCollection":"addPlaylist",
-    (playlist?`<strong>${esc(playlist.name)}</strong>`:field("name","","required maxlength=100"))+collectionFields(playlist),
+    `${field("playlistName",playlist?.name||"","required maxlength=100")}${playlist?`<small class="note">${t("playlistNameHelp")}</small>`:""}${collectionFields(playlist)}`,
     "save",async data=>{
-      await api(playlist?`/playlists/${playlist.id}/appearance`:"/playlists",playlist?"PUT":"POST",
-        {...(!playlist?{name:data.get("name")}:{}),...(videoId?{video:videoId}:{}),appearance:readAppearance(data)});
+      await api(playlist?`/playlists/${playlist.id}`:"/playlists",playlist?"PUT":"POST",
+        {name:data.get("playlistName"),...(!playlist&&videoId?{video:videoId}:{}),appearance:readAppearance(data)});
       await finish();
     });
 }

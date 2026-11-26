@@ -1771,10 +1771,11 @@ def create_app(data=None, root=None, workers=True):
                 if scheme.lower() != "basic":
                     raise ValueError("invalid_auth_scheme")
                 supplied = base64.b64decode(token, validate=True).decode("utf-8")
-                password = supplied.split(":", 1)[1] if ":" in supplied else ""
+                username, password = supplied.split(":", 1)
             except (ValueError, UnicodeError, IndexError):
-                password = ""
-            if not hmac.compare_digest(password.encode(), api_key.encode()):
+                username, password = "", ""
+            if (not hmac.compare_digest(username.encode(), b"gridtube")
+                    or not hmac.compare_digest(password.encode(), api_key.encode())):
                 return Response("Authentication required", 401,
                                 {"WWW-Authenticate": 'Basic realm="GridTube", charset="UTF-8"',
                                  "Cache-Control": "no-store"})
@@ -1794,12 +1795,21 @@ def create_app(data=None, root=None, workers=True):
 
     def check_origin():
         origin = request.headers.get("Origin")
-        if origin and origin != request.host_url.rstrip("/"):
-            abort(403)
+        if origin:
+            proto = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip()
+            host = request.headers.get("X-Forwarded-Host", "").split(",", 1)[0].strip()
+            expected = f"{proto or request.scheme}://{host or request.host}"
+            if origin != expected:
+                abort(403)
 
     def local_change():
         check_origin()
         return body()
+
+    @app.before_request
+    def require_same_origin_for_changes():
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            check_origin()
 
     def restart_process():
         timer = threading.Timer(1.5, os._exit, args=(0,))
@@ -2517,6 +2527,31 @@ def create_app(data=None, root=None, workers=True):
             if not db.execute("SELECT 1 FROM playlist WHERE id=?", (playlist_id,)).fetchone():
                 abort(404)
             save_collection_appearance(db, "playlist_style", playlist_id, data.get("appearance"), "list")
+        return jsonify(ok=True)
+
+    @app.put("/api/playlists/<playlist_id>")
+    def update_playlist(playlist_id):
+        data = local_change()
+        name = label(data.get("name"))
+        with archive.files_lock:
+            with archive.db() as db:
+                row = db.execute("SELECT name FROM playlist WHERE id=?", (playlist_id,)).fetchone()
+                if not row:
+                    abort(404)
+                previous_name = row["name"]
+                db.execute("UPDATE playlist SET name=? WHERE id=?", (name, playlist_id))
+                if "appearance" in data:
+                    save_collection_appearance(db, "playlist_style", playlist_id, data["appearance"], "list")
+            archive.refresh_playlist_files([playlist_id])
+            if previous_name != name:
+                previous_folder = archive.playlist_directory / f"{collector.safe_name(previous_name)} [{playlist_id}]"
+                current_folder = archive.playlist_directory / f"{collector.safe_name(name)} [{playlist_id}]"
+                current_manifest = current_folder / "playlist.m3u8"
+                if (previous_folder.resolve() == previous_folder and previous_folder.is_dir()
+                        and current_manifest.is_file()):
+                    (previous_folder / "playlist.m3u8").unlink(missing_ok=True)
+                    if not any(previous_folder.iterdir()):
+                        previous_folder.rmdir()
         return jsonify(ok=True)
 
     @app.put("/api/playlists/<playlist_id>/videos/<video_id>")

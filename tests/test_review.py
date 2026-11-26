@@ -1,4 +1,6 @@
+import base64
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -40,6 +42,32 @@ class ReviewTests(unittest.TestCase):
         response = self.client.post("/api/playlists", json={"name": "Fixture", "video": ["invalid"]})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.client.get("/api/videos?page=" + "9" * 40).status_code, 200)
+
+    def test_all_state_changing_routes_reject_cross_origin_requests(self):
+        before = self.client.get("/api/state").json
+        response = self.client.post("/api/playlists", json={"name": "Cross-site"},
+                                    headers={"Origin": "https://other.example"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.get("/api/state").json["playlists"], before["playlists"])
+        self.assertEqual(self.client.post("/api/playlists", json={"name": "Same-site"},
+                                          headers={"Origin": "http://localhost"}).status_code, 201)
+        self.assertEqual(self.client.post("/api/playlists", json={"name": "Proxied"}, headers={
+            "Origin": "https://gridtube.example", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "gridtube.example"
+        }).status_code, 201)
+
+    def test_optional_basic_auth_checks_username_password_and_keeps_health_open(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        with patch.dict(os.environ, {"GRIDTUBE_API_KEY": "long-test-key"}):
+            client = create_app(root / "data", root / "archive", workers=False).test_client()
+        self.assertEqual(client.get("/api/state").status_code, 401)
+        self.assertEqual(client.get("/healthz").status_code, 204)
+        wrong_user = base64.b64encode(b"someone:long-test-key").decode()
+        self.assertEqual(client.get("/", headers={"Authorization": f"Basic {wrong_user}"}).status_code, 401)
+        valid = base64.b64encode(b"gridtube:long-test-key").decode()
+        response = client.get("/api/state", headers={"Authorization": f"Basic {valid}"})
+        self.assertEqual(response.status_code, 200)
 
     def test_preparing_audio_keeps_other_media_and_cached_audio_available(self):
         first, second = "fixture0001", "fixture0002"

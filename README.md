@@ -22,7 +22,7 @@ cd GridTube
 docker compose up -d --build --wait
 ~~~
 
-Open [GridTube](http://localhost:3987). The default bind address is 127.0.0.1. To use it on a trusted local network, set `GRIDTUBE_BIND` to your host's LAN IP address. `GRIDTUBE_PORT` changes the host port. Optional HTTP Basic authentication protects the UI, API and media routes: set a long random `GRIDTUBE_API_KEY` in `.env`; the browser will request credentials (username `gridtube`, password the key). Keep the service behind a trusted network or VPN; use HTTPS through a reverse proxy outside the LAN.
+Open [GridTube](http://localhost:3987). The default bind address is 127.0.0.1. To use it on a trusted local network, set `GRIDTUBE_BIND` to your host's LAN IP address. `GRIDTUBE_PORT` changes the host port. Optional HTTP Basic authentication protects the UI, API and media routes: set a long random `GRIDTUBE_API_KEY` in `.env`; the browser will request credentials (username `gridtube`, password the key). Keep the service behind a trusted network or VPN; use HTTPS through a reverse proxy outside the LAN. The proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-Host` with the public request values.
 
 Click the GridTube logo to return to the library from another screen. Clicking it while already in the library reloads the page. The red grid-and-play symbol is used in the app and its browser favicon.
 
@@ -75,7 +75,7 @@ In **Settings → Interface**, **Never show Shorts** and **Never show live strea
 
 **Downloads** shows the title of a queued video as soon as it is available, with the video ID while the title is unavailable. Progress shows the current phase and its percentage. The app uses transferred bytes for video and audio downloads, and the processed media duration reported by FFmpeg when assembling a file. It labels estimates and uses an indeterminate bar when progress cannot be measured.
 
-Choose **Icon and color** when creating or editing a local channel. For playlists created in the app, use **Customize** in the playlist header. The choices appear in the sidebar and headers and are included in the catalog backup.
+Choose **Icon and color** when creating or editing a local channel. For playlists created in the app, use **Customize** in the playlist header to change the name, icon and color. The new name also updates the exported playlist folder and manifest without moving video folders. These choices appear in the sidebar and headers and are included in the catalog backup.
 
 Right-click a video and choose **Select video**, or use the video's three-dot menu, to start selecting items. The selection bar and checkboxes appear after the first item is selected and disappear when the last item is deselected or the selection is cleared. **Select this page** marks the visible page; selections are kept as you move between pages. Shift-click selects a range on the current page. Changing the collection or search clears the selection. **Delete selected** lets you keep the files or erase them from disk.
 
