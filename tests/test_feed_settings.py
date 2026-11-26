@@ -41,6 +41,32 @@ class FeedSettingsTests(unittest.TestCase):
         self.assertEqual((style["icon"], style["color"]), ("music", "#123456"))
         self.assertEqual(self.client.put(f"/api/playlists/{playlist_id}", json={"name": "  "}).status_code, 400)
 
+    def test_playlist_tags_and_description_are_saved_and_tags_filter_the_feed(self):
+        video_id, _ = self.add(1)
+        created = self.client.post("/api/playlists", json={
+            "name": "Learning", "description": "A study collection", "tags": ["study", "science"],
+            "video": video_id
+        })
+        self.assertEqual(created.status_code, 201, created.json)
+        playlist_id = created.json["id"]
+        playlist = self.client.get("/api/state").json["playlists"][0]
+        self.assertEqual((playlist["description"], playlist["tags"]), ("A study collection", ["science", "study"]))
+        self.assertEqual(self.client.get("/api/videos?playlist_tag=study").json["total"], 1)
+        self.assertEqual(self.client.get("/api/videos?playlist_tag=other").json["total"], 0)
+        updated = self.client.put(f"/api/playlists/{playlist_id}", json={
+            "name": "Learning", "description": "Updated note", "tags": ["study"]
+        })
+        self.assertEqual(updated.status_code, 200, updated.json)
+        playlist = self.client.get("/api/state").json["playlists"][0]
+        self.assertEqual((playlist["description"], playlist["tags"]), ("Updated note", ["study"]))
+        self.assertEqual(self.client.get("/api/videos?playlist_tag=study").json["total"], 1)
+        self.assertEqual(self.client.put(f"/api/playlists/{playlist_id}", json={
+            "name": "Learning", "tags": ["x" * 33]
+        }).status_code, 400)
+        self.assertEqual(self.client.put(f"/api/playlists/{playlist_id}", json={
+            "name": "Learning", "description": "x" * 5001
+        }).status_code, 400)
+
     def add(self, n, state="ready", date="20261120", age=0, watched=0, new=0, downloaded=None):
         video_id = f"item{n:07d}"
         self.client.post("/api/downloads", json={"url": f"https://youtu.be/{video_id}", "channel": self.channel})
@@ -172,11 +198,16 @@ class FeedSettingsTests(unittest.TestCase):
 
     def test_old_database_migrates_watched_without_changing_media(self):
         _, folder = self.add(1)
+        playlist_id = self.client.post("/api/playlists", json={"name": "Legacy"}).json["id"]
         with sqlite3.connect(self.root / "data/library.sqlite") as db:
             db.execute("DROP INDEX video_watched_publication")
             db.execute("ALTER TABLE video DROP COLUMN watched")
+            db.execute("ALTER TABLE playlist DROP COLUMN tags")
+            db.execute("ALTER TABLE playlist DROP COLUMN description")
         restored = create_app(self.root / "data", self.root / "archive", workers=False).test_client()
         self.assertFalse(restored.get("/api/videos").json["videos"][0]["watched"])
+        playlist = restored.get("/api/state").json["playlists"][0]
+        self.assertEqual((playlist["id"], playlist["tags"], playlist["description"]), (playlist_id, [], ""))
         self.assertEqual((folder / "main.mp4").read_bytes(), b"fixture media")
 
     def test_ignored_video_is_hidden_without_losing_media_progress_or_memberships(self):

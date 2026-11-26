@@ -124,7 +124,7 @@ class CancellationTests(unittest.TestCase):
         with self.archive.db() as db:
             db.execute("UPDATE video SET folder=?,metadata=?,position=35 WHERE id=?",
                        (str(folder.relative_to(self.archive.library)), json.dumps(metadata), video_id))
-            db.execute("INSERT INTO playlist VALUES ('abc1230001','Saved')")
+            db.execute("INSERT INTO playlist(id,name) VALUES ('abc1230001','Saved')")
             db.execute("INSERT INTO playlist_item VALUES ('abc1230001',?)", (video_id,))
         self.client.delete(f"/api/downloads/{video_id}", json={})
         removed = self.client.get("/api/videos?state=removed").json["videos"][0]

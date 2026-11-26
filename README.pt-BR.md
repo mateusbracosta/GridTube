@@ -6,7 +6,7 @@
 
 Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet e consultar o acervo pela rede local.
 
-Etiquete canais e filtre a biblioteca por etiqueta. Em Configurações → Interface, escolha tema claro/escuro, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo.
+Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. Em Configurações → Interface, escolha tema claro/escuro, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo.
 
 O endereço padrão é `127.0.0.1:3987`. Para usar na rede local, configure `GRIDTUBE_BIND` com o IP do computador. A autenticação HTTP Basic opcional protege interface, API e mídia: defina uma chave aleatória longa em `GRIDTUBE_API_KEY` no `.env`. O navegador solicitará usuário `gridtube` e senha igual à chave. Fora da rede local, use VPN ou HTTPS por proxy reverso. O proxy deve sobrescrever `X-Forwarded-Proto` e `X-Forwarded-Host` com os valores públicos da requisição.
 
@@ -82,7 +82,7 @@ O Compose recria o container quando a configuração ou a imagem muda. A bibliot
 - **Baixar por link** pode guardar em um canal ou em **Avulsos**. Em **Opções para este vídeo**, escolha modo de download, limite de resolução, áudio e legendas. Os campos deixados em **Usar padrão** herdam as preferências do canal ou os padrões globais. Em **Downloads**, use **Editar opções e tentar novamente** para ajustar uma tentativa que falhou. **Tentar novamente** reutiliza as escolhas individuais já feitas. Abra o menu de organização de um vídeo para mover a pasta para outro canal, criar um canal local e já mover o vídeo, ou criar/adicionar a uma playlist. Uma playlist aponta para o vídeo da biblioteca, com uma única cópia física.
 - **PT-BR / EN** alterna o idioma da interface naquele navegador. O player local oferece legendas, capítulos quando disponíveis e retomada de posição.
 
-Em canais locais, escolha **Ícone e cor** ao criar ou editar. Nas playlists criadas no app, use **Personalizar** no cabeçalho para mudar o nome, o ícone e a cor. O nome também atualiza a pasta e o manifesto exportado da playlist, sem mover as pastas dos vídeos. As escolhas aparecem na barra lateral e nos cabeçalhos e são incluídas no backup do catálogo.
+Em canais locais, escolha **Ícone e cor** ao criar ou editar. Nas playlists criadas no app, use **Personalizar** no cabeçalho para mudar nome, etiquetas, descrição, ícone e cor. As etiquetas filtram os vídeos da biblioteca; a descrição aparece abaixo do título da playlist. O nome também atualiza a pasta e o manifesto exportado da playlist, sem mover as pastas dos vídeos. As escolhas aparecem na barra lateral e nos cabeçalhos e são incluídas no backup do catálogo.
 
 Clique com o botão direito no vídeo e escolha **Selecionar vídeo**, ou use o menu de três pontos, para começar a selecionar itens. A barra e as caixas de seleção aparecem depois do primeiro item marcado e somem ao desmarcar o último ou limpar a seleção. **Selecionar esta página** marca os itens visíveis; a seleção é mantida ao trocar de página. Shift + clique seleciona um intervalo na página atual. Trocar de coleção ou busca limpa a seleção. **Excluir selecionados** oferece manter os arquivos ou apagá-los do disco.
 

@@ -93,6 +93,8 @@ main{max-width:1610px;margin:auto;padding:30px clamp(18px,3.3vw,48px) 55px}
 :root[data-density="compact"] .card h3{font-size:12px}
 .channel-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .channel-tags span{border:1px solid var(--edge);border-radius:999px;padding:2px 8px;color:var(--muted);font-size:11px}
+.collection-meta{display:grid;gap:4px;margin:-9px 0 17px}
+.collection-meta:empty{display:none}
 .card.selected{outline:2px solid var(--accent);outline-offset:5px}
 .job.selected{border-color:var(--accent);background:#291b1d}
 .video-select{position:absolute;top:8px;left:8px;z-index:1;display:flex;padding:6px;border-radius:7px;background:#101010d9;cursor:pointer}
@@ -235,7 +237,7 @@ textarea{font:inherit;color:var(--text);background:#151515;border:1px solid var(
 .channel-identity{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;padding:19px 0 5px}
 .channel-identity h1{font-size:clamp(27px,4vw,43px);letter-spacing:-.045em;overflow-wrap:anywhere}
 .channel-identity .muted{padding-top:4px}
-.channel-description{margin-top:8px;color:#cdcdcd;max-width:760px;font-size:14px;line-height:1.5}
+.channel-description{margin-top:8px;color:var(--muted);max-width:760px;font-size:14px;line-height:1.5}
 .channel-description summary{display:list-item;overflow-wrap:anywhere;max-height:2.7em;overflow:hidden}
 .channel-description summary::after{content:" …"}
 .channel-description[open] summary::after{content:""}

@@ -79,7 +79,10 @@ CREATE TABLE IF NOT EXISTS channel (
     overrides TEXT NOT NULL, auto INTEGER DEFAULT 0, next_sync INTEGER NOT NULL DEFAULT 0,
     baseline INTEGER NOT NULL DEFAULT 0, title_filter TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]'
 );
-CREATE TABLE IF NOT EXISTS playlist (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS playlist (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]'
+);
 CREATE TABLE IF NOT EXISTS channel_style (
     id TEXT PRIMARY KEY REFERENCES channel(id) ON DELETE CASCADE,
     icon TEXT NOT NULL, color TEXT NOT NULL
@@ -197,6 +200,19 @@ def label(value):
     return value.strip()
 
 
+def checked_tags(value):
+    if not isinstance(value, list) or len(value) > 30 or any(
+            not isinstance(tag, str) or not tag.strip() or len(tag.strip()) > 32 for tag in value):
+        raise ValueError("invalid_tags")
+    return sorted({tag.strip() for tag in value}, key=str.casefold)
+
+
+def checked_description(value):
+    if not isinstance(value, str) or len(value) > 5000:
+        raise ValueError("invalid_description")
+    return value.strip()
+
+
 def checked_rule(value):
     if not isinstance(value, str) or len(value) > 120:
         raise ValueError("invalid_title_filter")
@@ -285,6 +301,11 @@ class Archive:
                     if column not in columns:
                         db.execute(f"ALTER TABLE video ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
             db.executescript(SCHEMA)
+            playlist_columns = {row["name"] for row in db.execute("PRAGMA table_info(playlist)")}
+            if "description" not in playlist_columns:
+                db.execute("ALTER TABLE playlist ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            if "tags" not in playlist_columns:
+                db.execute("ALTER TABLE playlist ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
             if "title_filter" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
                 db.execute("ALTER TABLE channel ADD COLUMN title_filter TEXT NOT NULL DEFAULT ''")
             if "tags" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
@@ -442,7 +463,10 @@ class Archive:
             if not re.fullmatch(r"[a-f0-9]{10}", row["id"]):
                 raise ValueError("backup_invalid")
             label(row["name"])
-            if table == "channel":
+            if table == "playlist":
+                checked_tags(json.loads(row["tags"]))
+                checked_description(row["description"])
+            else:
                 folder = self.playlist_asset(self.library, row["folder"])
                 if not folder.name.endswith(f" [{row['id']}]"):
                     raise ValueError("backup_invalid")
@@ -1867,6 +1891,7 @@ def create_app(data=None, root=None, workers=True):
                 channel["appearance"] = None if channel["source"] else style
                 channels.append(channel)
             playlists = [{"id": row["id"], "name": row["name"],
+                          "description": row["description"], "tags": json.loads(row["tags"] or "[]"),
                           "appearance": {"icon": row["icon"] or "list", "color": row["color"] or "#bebebe"}}
                          for row in db.execute("""SELECT p.*,s.icon,s.color FROM playlist p
                              LEFT JOIN playlist_style s ON p.id=s.id ORDER BY p.name COLLATE NOCASE""")]
@@ -2307,6 +2332,12 @@ def create_app(data=None, root=None, workers=True):
                 raise ValueError("invalid_tags")
             where += " AND channel_id IN (SELECT c.id FROM channel c,json_each(c.tags) t WHERE t.value=?)"
             params.append(tag)
+        playlist_tag = request.args.get("playlist_tag", "").strip()
+        if playlist_tag:
+            if len(playlist_tag) > 32:
+                raise ValueError("invalid_tags")
+            where += " AND id IN (SELECT pi.video_id FROM playlist_item pi JOIN playlist p ON p.id=pi.playlist_id, json_each(p.tags) t WHERE t.value=?)"
+            params.append(playlist_tag)
         if request.args.get("hide_watched") == "1" and scope != "watched":
             where += " AND watched=0"
         page = min(1000000, max(1, request.args.get("page", 1, type=int)))
@@ -2512,7 +2543,9 @@ def create_app(data=None, root=None, workers=True):
         playlist_id = uuid.uuid4().hex[:10]
         with archive.files_lock:
             with archive.db() as db:
-                db.execute("INSERT INTO playlist VALUES (?,?)", (playlist_id, label(data.get("name"))))
+                db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,?,?)",
+                           (playlist_id, label(data.get("name")),
+                            checked_description(data.get("description", "")), encode(checked_tags(data.get("tags", [])))))
                 if "appearance" in data:
                     save_collection_appearance(db, "playlist_style", playlist_id, data["appearance"], "list")
                 if video_id:
@@ -2535,11 +2568,14 @@ def create_app(data=None, root=None, workers=True):
         name = label(data.get("name"))
         with archive.files_lock:
             with archive.db() as db:
-                row = db.execute("SELECT name FROM playlist WHERE id=?", (playlist_id,)).fetchone()
+                row = db.execute("SELECT name,description,tags FROM playlist WHERE id=?", (playlist_id,)).fetchone()
                 if not row:
                     abort(404)
                 previous_name = row["name"]
-                db.execute("UPDATE playlist SET name=? WHERE id=?", (name, playlist_id))
+                description = checked_description(data.get("description", row["description"]))
+                tags = encode(checked_tags(data.get("tags", json.loads(row["tags"] or "[]"))))
+                db.execute("UPDATE playlist SET name=?,description=?,tags=? WHERE id=?",
+                           (name, description, tags, playlist_id))
                 if "appearance" in data:
                     save_collection_appearance(db, "playlist_style", playlist_id, data["appearance"], "list")
             archive.refresh_playlist_files([playlist_id])

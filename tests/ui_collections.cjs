@@ -120,8 +120,9 @@ async function run() {
     socket=new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
     const calls=new Map();let serial=0;
-    socket.onmessage=event=>{const message=JSON.parse(event.data),call=calls.get(message.id);if(call){calls.delete(message.id);message.error?call.reject(message.error):call.resolve(message.result);}};
+    socket.onmessage=event=>{const message=JSON.parse(event.data),call=calls.get(message.id);if(message.method==='Runtime.exceptionThrown')console.error(message.params.exceptionDetails?.text,message.params.exceptionDetails?.exception?.description);if(call){calls.delete(message.id);message.error?call.reject(message.error):call.resolve(message.result);}};
     const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++serial;calls.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
+    await cdp('Runtime.enable');
     const evaluate=async expression=>{
       const result=await cdp('Runtime.evaluate',{expression,returnByValue:true});
       if(result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails));
@@ -268,9 +269,15 @@ async function run() {
     await until(()=>evaluate('Boolean(document.querySelector("[data-action=deletePlaylist]"))'),'Playlist actions unavailable');
     await click('[data-action=editPlaylist]');
     assert.equal(await evaluate('document.querySelector("#simple [name=playlistName]")?.value'),'Collection');
-    await evaluate('document.querySelector("#simple [name=playlistName]").value="Renamed collection";document.querySelector("#simple button[type=submit]").click()');
+    await evaluate('document.querySelector("#simple [name=playlistName]").value="Renamed collection";document.querySelector("#simple [name=playlistTags]").value="study, science";document.querySelector("#simple [name=playlistDescription]").value="A focused collection";document.querySelector("#simple button[type=submit]").click()');
     await until(()=>evaluate('!document.querySelector("dialog").open'),'Playlist rename did not finish');
-    assert.ok(requests.find(r=>r.path==='/api/playlists/abc1230002'&&r.method==='PUT'&&r.data.name==='Renamed collection'));
+    const playlistUpdate=requests.find(r=>r.path==='/api/playlists/abc1230002'&&r.method==='PUT'&&r.data.name==='Renamed collection');
+    assert.deepEqual(playlistUpdate.data.tags,['study','science']);
+    assert.equal(playlistUpdate.data.description,'A focused collection');
+    await evaluate('(()=>{const tagFilter=document.querySelector("#collection-tag-filter");tagFilter.value="p:study";tagFilter.dispatchEvent(new Event("change",{bubbles:true}))})()');
+    await until(()=>evaluate('document.querySelector("#collection-tag-filter")?.value==="p:study"'),'Playlist tag filter unavailable');
+    assert.ok(requests.some(r=>r.path==='/api/videos'&&new URLSearchParams(r.query).get('playlist_tag')==='study'));
+    await evaluate('(()=>{const tagFilter=document.querySelector("#collection-tag-filter");tagFilter.value="";tagFilter.dispatchEvent(new Event("change",{bubbles:true}))})()');
     assert.equal(await evaluate('document.querySelectorAll(".content-tabs button").length'),3);
     await click('[data-action=contentKind][data-value=shorts]');
     await until(()=>evaluate('document.querySelectorAll(".card").length===1&&document.querySelector(".card").dataset.videoId==="short000001"'),'Playlist Shorts unavailable');

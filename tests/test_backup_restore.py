@@ -83,8 +83,10 @@ class BackupRestoreTests(unittest.TestCase):
     def test_local_channel_and_playlist_appearance_survive_backup_restore(self):
         style = {"icon": "book", "color": "#78a8e5"}
         channel = self.client.post("/api/channels", json={"name": "Knowledge", "appearance": style}).json["id"]
-        response = self.client.put(f"/api/playlists/{self.playlist}/appearance",
-                                   json={"appearance": {"icon": "gamepad", "color": "#85b98a"}})
+        response = self.client.put(f"/api/playlists/{self.playlist}", json={
+            "name": "Saved", "description": "Things to learn", "tags": ["study", "science"],
+            "appearance": {"icon": "gamepad", "color": "#85b98a"}
+        })
         self.assertEqual(response.status_code, 200)
         with self.archive.db() as db:
             folder = self.archive.channel(db, channel)["folder"]
@@ -98,11 +100,17 @@ class BackupRestoreTests(unittest.TestCase):
         state = restored.test_client().get("/api/state").json
         self.assertEqual(state["channels"][0]["appearance"], {"icon": "compass", "color": "#e0b565"})
         self.assertEqual(state["playlists"][0]["appearance"], {"icon": "gamepad", "color": "#85b98a"})
+        self.assertEqual(state["playlists"][0]["description"], "Things to learn")
+        self.assertEqual(state["playlists"][0]["tags"], ["science", "study"])
         with restored.extensions["archive"].db() as db:
             self.assertEqual(db.execute("SELECT folder FROM channel WHERE id=?", (channel,)).fetchone()[0], folder)
 
     def test_old_backup_and_pending_database_restore_without_style_tables(self):
         rows = [json.loads(line) for line in self.backup.splitlines()]
+        for record in rows:
+            if record.get("table") == "playlist":
+                record["row"].pop("description")
+                record["row"].pop("tags")
         self.backup = b"".join((json.dumps(row)+"\n").encode() for row in rows
                                if row.get("table") not in catalog_backup.STYLE_TABLES)
         token = self.prepare_restore()
@@ -113,8 +121,9 @@ class BackupRestoreTests(unittest.TestCase):
                         json={"appearance": {"icon": "music", "color": "#67c8bc"}})
         restored = self.open_app().test_client()
         self.assertEqual(restored.get(f"/api/system/backup/status/{token}").json["status"], "verified")
-        self.assertEqual(restored.get("/api/state").json["playlists"][0]["appearance"],
-                         {"icon": "list", "color": "#bebebe"})
+        playlist = restored.get("/api/state").json["playlists"][0]
+        self.assertEqual(playlist["appearance"], {"icon": "list", "color": "#bebebe"})
+        self.assertEqual((playlist["description"], playlist["tags"]), ("", []))
 
     def test_remote_channels_use_their_source_identity(self):
         source = "https://www.youtube.com/@creator"

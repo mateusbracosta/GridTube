@@ -10,7 +10,7 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 - Set **Maximum resolution** globally, by channel, or for a single link. This limit applies to both **Compact** and **Original quality**. Compact finds a smaller variant at the best resolution and frame rate within the limit; Original follows the source's quality preference within the same limit. **Best available (no limit)** removes the resolution cap. The main audio and video streams are copied from YouTube.
 - Save preferred audio and subtitle languages. Find and download additional tracks from the player when the source offers them.
 - Organize videos into channels and playlists. The interface supports English and Brazilian Portuguese.
-- Add tags to channels and filter the library by tag. Choose light or dark theme and compact or comfortable cards in Interface settings. Optional playlist auto-advance stops at the last item.
+- Add tags to channels and playlists and filter the library by tag. Describe playlists for context. Choose light or dark theme and compact or comfortable cards in Interface settings. Optional playlist auto-advance stops at the last item.
 
 ## Run with Docker
 
@@ -75,7 +75,7 @@ In **Settings → Interface**, **Never show Shorts** and **Never show live strea
 
 **Downloads** shows the title of a queued video as soon as it is available, with the video ID while the title is unavailable. Progress shows the current phase and its percentage. The app uses transferred bytes for video and audio downloads, and the processed media duration reported by FFmpeg when assembling a file. It labels estimates and uses an indeterminate bar when progress cannot be measured.
 
-Choose **Icon and color** when creating or editing a local channel. For playlists created in the app, use **Customize** in the playlist header to change the name, icon and color. The new name also updates the exported playlist folder and manifest without moving video folders. These choices appear in the sidebar and headers and are included in the catalog backup.
+Choose **Icon and color** when creating or editing a local channel. For playlists created in the app, use **Customize** in the playlist header to edit the name, tags, description, icon and color. Tags filter videos in the library feed; the description appears beneath the playlist heading. The new name also updates the exported playlist folder and manifest without moving video folders. These choices appear in the sidebar and headers and are included in the catalog backup.
 
 Right-click a video and choose **Select video**, or use the video's three-dot menu, to start selecting items. The selection bar and checkboxes appear after the first item is selected and disappear when the last item is deselected or the selection is cleared. **Select this page** marks the visible page; selections are kept as you move between pages. Shift-click selects a range on the current page. Changing the collection or search clears the selection. **Delete selected** lets you keep the files or erase them from disk.
 

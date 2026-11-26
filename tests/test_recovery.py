@@ -96,7 +96,7 @@ class RecoveryTests(unittest.TestCase):
 
     def test_playlist_projection_failure_isolated(self):
         with self.archive.db() as db:
-            db.executemany("INSERT INTO playlist VALUES (?,?)", [("abc1230001", "Blocked"), ("abc1230002", "Good")])
+            db.executemany("INSERT INTO playlist(id,name) VALUES (?,?)", [("abc1230001", "Blocked"), ("abc1230002", "Good")])
         (self.archive.playlist_directory / "Blocked [abc1230001]").write_text("fixture", encoding="utf-8")
         with self.assertLogs(level="ERROR"):
             self.archive.refresh_playlist_files(["abc1230001", "abc1230002"])

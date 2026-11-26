@@ -155,6 +155,18 @@ const translations = {
   titleFilterHelp: ["Só inclui vídeos cujo título contenha este trecho. Vale para a seleção manual e o acompanhamento automático; não altera arquivos já salvos.","Only includes videos whose titles contain this text. Applies to manual selections and monitoring; saved files are unchanged."],
   playlistName: ["Nome da playlist","Playlist name"],
   playlistNameHelp: ["Altera o nome no GridTube e na pasta de playlist exportada. Os vídeos e suas pastas não são movidos.","Changes the name in GridTube and the exported playlist folder. Videos and their folders are not moved."],
+  playlistOrganization: ["Organização","Organization"],
+  playlistOrganizationHelp: ["Use etiquetas para classificar playlists e encontrá-las no feed.","Use tags to categorize playlists and filter the feed."],
+  playlistTags: ["Etiquetas (separadas por vírgula)","Tags (comma-separated)"],
+  playlistTagsPlaceholder: ["ex.: estudo, Minecraft","e.g. learning, Minecraft"],
+  playlistTagsHelp: ["Organizam e filtram o feed; não alteram downloads nem arquivos.","Organize and filter the feed; they do not affect downloads or files."],
+  playlistPresentation: ["Apresentação","Presentation"],
+  playlistDescription: ["Descrição da playlist","Playlist description"],
+  playlistDescriptionHelp: ["Uma nota sobre o conteúdo da playlist. Não interfere nos vídeos nem nos downloads.","A note about this playlist's contents. It does not affect videos or downloads."],
+  playlistAppearanceHelp: ["Muda somente o ícone e a cor exibidos no GridTube.","Changes only the icon and color shown in GridTube."],
+  allCollectionTags: ["Todas as etiquetas","All tags"],
+  channelTagGroup: ["Canais","Channels"],
+  playlistTagGroup: ["Playlists","Playlists"],
   startScan: ["Ver catálogo","Load catalog"],
   name: ["Nome","Name"],
   browse: ["Selecionar vídeos","Select videos"],
@@ -400,6 +412,7 @@ let autoAdvance = localStorage.getItem("gridtube.autoAdvance")==="true";
 let theme = localStorage.getItem("gridtube.theme")==="light"?"light":"dark";
 let cardDensity = localStorage.getItem("gridtube.cardDensity")==="compact"?"compact":"comfortable";
 let channelTag = localStorage.getItem("gridtube.channelTag")||"";
+let playlistTag = localStorage.getItem("gridtube.playlistTag")||"";
 let libraryFilters = new Set();
 let sortOrder = localStorage.getItem("gridtube.sort")==="oldest"?"oldest":"newest";
 const selectedVideos = new Map();
@@ -480,7 +493,7 @@ function watchPath() {
   return /^\/watch\/([A-Za-z0-9_-]{11})\/?$/.exec(location.pathname)?.[1];
 }
 function libraryView() {
-  return {scope,search,page,contentKind,filters:[...libraryFilters],channelTag,scroll:window.scrollY};
+  return {scope,search,page,contentKind,filters:[...libraryFilters],channelTag,playlistTag,scroll:window.scrollY};
 }
 function rememberLibrary() {
   history.replaceState({library:libraryView()},"","/");
@@ -522,6 +535,7 @@ async function showLocation(autoplay=false, restore=false) {
     if (previous) {
       ({scope,search,page}=previous);
       channelTag=previous.channelTag??channelTag;
+      playlistTag=previous.playlistTag??playlistTag;
       contentKind=["videos","shorts","streams"].includes(previous.contentKind)?previous.contentKind:"videos";
       libraryFilters=new Set((previous.filters||[]).filter(value=>["new","today","week","unwatched","progress"].includes(value)));
       get("search").value=search;
@@ -621,8 +635,8 @@ function nav() {
     <div class="nav">${state.channels.map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
     <div class="nav-head">${t("playlists")}${btn("addPlaylist",t("addPlaylist"),"plus","flat icon-only")}</div>
     <div class="nav">${state.playlists.map(p=>`<button type="button" class="${!watchPath()&&scope===`playlist:${p.id}`?"active":""}"
-      data-action="scope" data-value="playlist:${p.id}" title="${esc(p.name)}" aria-label="${esc(p.name)}">
-      ${collectionMark(p)}<span>${esc(p.name)}</span></button>`).join("")}</div>`;
+      data-action="scope" data-value="playlist:${p.id}" title="${esc([p.name,...(p.tags||[])].join(" · "))}" aria-label="${esc(p.name)}">
+      ${collectionMark(p)}<span>${esc(p.name)}${p.tags?.length?` · ${esc(p.tags.join(", "))}`:""}</span></button>`).join("")}</div>`;
   const navEl = get("navigation");
   if (navEl.dataset.rendered !== html) {
     navEl.innerHTML = html;
@@ -669,6 +683,7 @@ async function loadLibrary() {
   if (hasTabs) query.set("kind",contentKind);
   if (!["downloads","removed"].includes(scope)) applyVisibility(query);
   if(channelTag&&!["downloads","removed"].includes(scope))query.set("channel_tag",channelTag);
+  if(playlistTag&&!["downloads","removed"].includes(scope))query.set("playlist_tag",playlistTag);
   query.set("sort",sortOrder);
   if (!["downloads","removed"].includes(scope)) {
     for (const filter of libraryFilters) query.append("filter",filter);
@@ -678,10 +693,10 @@ async function loadLibrary() {
     const {videos,total} = await api(`/videos?${query}`);
     if (id!==lastRequest) return;
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
-    const signature = JSON.stringify([scope,search,page,contentKind,hideShorts,hideLives,channelTag,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
+    const signature = JSON.stringify([scope,search,page,contentKind,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
     if (prior===signature) return;
     prior=signature; displayed=videos;
-    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${hideShorts}\n${hideLives}\n${channelTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
+    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${hideShorts}\n${hideLives}\n${channelTag}\n${playlistTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
     if (selectionContext!==context) { selectedVideos.clear(); lastSelectedVideo=null; selectionContext=context; }
     const channel = scope.startsWith("channel:") && channelOf(scope.slice(8));
     const playlist = scope.startsWith("playlist:") && state.playlists.find(p => p.id===scope.slice(9));
@@ -697,6 +712,9 @@ async function loadLibrary() {
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
         <a class="accent" href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
+    const playlistMeta=playlist?`<div class="collection-meta">
+      ${playlist.tags?.length?`<div class="channel-tags">${playlist.tags.map(tag=>`<span>${esc(tag)}</span>`).join("")}</div>`:""}
+      ${playlist.description?`<details class="channel-description"><summary>${esc(playlist.description.split("\n")[0])}</summary><p>${esc(playlist.description)}</p></details>`:""}</div>`:"";
     const isQueue = scope==="downloads", isRemoved = scope==="removed";
     const results = videos.length
       ? `<div class="${isQueue||isRemoved?"jobs":"grid"}">${videos.map(isQueue?job:isRemoved?removedRow:card).join("")}</div>`
@@ -704,16 +722,27 @@ async function loadLibrary() {
     closeSelectionMenu();
     const tabs = hasTabs ? `<nav class="content-tabs" aria-label="${t("contentTabs")}">${visibleKinds().map(kind=>
       `<button type="button" data-action="contentKind" data-value="${kind}" aria-pressed="${contentKind===kind}">${t(kind)}</button>`).join("")}</nav>` : "";
-    const tagOptions=[...new Set(state.channels.flatMap(channel=>channel.tags||[]))].sort((a,b)=>a.localeCompare(b));
-    const tagFilter=tagOptions.length?`<select id="channel-tag-filter" aria-label="${locale==="en"?"Filter by channel tag":"Filtrar por etiqueta de canal"}"><option value="">${locale==="en"?"All channel tags":"Todas as etiquetas"}</option>${tagOptions.map(tag=>option(tag,tag,channelTag)).join("")}</select>`:"";
+    const channelTagOptions=[...new Set(state.channels.flatMap(channel=>channel.tags||[]))].sort((a,b)=>a.localeCompare(b));
+    const playlistTagOptions=[...new Set(state.playlists.flatMap(playlist=>playlist.tags||[]))].sort((a,b)=>a.localeCompare(b));
+    const selectedTag=channelTag?`c:${encodeURIComponent(channelTag)}`:playlistTag?`p:${encodeURIComponent(playlistTag)}`:"";
+    const tagFilter=channelTagOptions.length||playlistTagOptions.length?`<select id="collection-tag-filter" aria-label="${locale==="en"?"Filter by collection tag":"Filtrar por etiqueta de coleção"}">
+      <option value="">${t("allCollectionTags")}</option>
+      ${channelTagOptions.length?`<optgroup label="${t("channelTagGroup")}">${channelTagOptions.map(tag=>option(`c:${encodeURIComponent(tag)}`,tag,selectedTag)).join("")}</optgroup>`:""}
+      ${playlistTagOptions.length?`<optgroup label="${t("playlistTagGroup")}">${playlistTagOptions.map(tag=>option(`p:${encodeURIComponent(tag)}`,tag,selectedTag)).join("")}</optgroup>`:""}</select>`:"";
     const filters=!["downloads","removed"].includes(scope)?`<div class="feed-filters" role="group" aria-label="${t("combineFilters")}" title="${t("combineFilters")}">
       ${[["all","all"],["new","filterNew"],["today","filterToday"],["week","filterWeek"],["unwatched","filterUnwatched"],["progress","filterProgress"]].map(([value,label])=>
         `<button type="button" data-action="libraryFilter" data-value="${value}" aria-pressed="${value==="all"?!libraryFilters.size:libraryFilters.has(value)}">${t(label)}</button>`).join("")}
       ${tagFilter}</div>`:"";
     const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${["newest","oldest"].map(value=>option(value,t(value),sortOrder)).join("")}</select>`:"";
-    get("library").innerHTML = head + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + (videos.length||selectedVideos.size?selectionToolbar():"") + results + pages(page,total,60,"page");
+    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + (videos.length||selectedVideos.size?selectionToolbar():"") + results + pages(page,total,60,"page");
     if (get("library-order")) get("library-order").onchange=async event=>{sortOrder=event.target.value;localStorage.setItem("gridtube.sort",sortOrder);page=1;rememberLibrary();await loadLibrary();};
-    if(get("channel-tag-filter"))get("channel-tag-filter").onchange=async event=>{channelTag=event.target.value;localStorage.setItem("gridtube.channelTag",channelTag);page=1;rememberLibrary();await loadLibrary();};
+    if(get("collection-tag-filter"))get("collection-tag-filter").onchange=async event=>{
+      const value=event.target.value, split=value.indexOf(":");
+      channelTag=value.startsWith("c:")?decodeURIComponent(value.slice(split+1)):"";
+      playlistTag=value.startsWith("p:")?decodeURIComponent(value.slice(split+1)):"";
+      localStorage.setItem("gridtube.channelTag",channelTag);localStorage.setItem("gridtube.playlistTag",playlistTag);
+      page=1;rememberLibrary();await loadLibrary();
+    };
     updateSelection();
     if (channel?.source&&!channel.profile?.locale_available) {
       const key=`${channel.id}:${locale}`;
@@ -1196,11 +1225,20 @@ function readAppearance(data) {
   return {icon:data.get("collectionIcon"),color:data.get("collectionColor")};
 }
 function editPlaylist(playlist, videoId) {
-  simple(playlist?"customizeCollection":"addPlaylist",
-    `${field("playlistName",playlist?.name||"","required maxlength=100")}${playlist?`<small class="note">${t("playlistNameHelp")}</small>`:""}${collectionFields(playlist)}`,
+  const organization=`<fieldset class="channel-section"><legend>${t("playlistOrganization")}</legend>
+    <p class="note">${t("playlistOrganizationHelp")}</p>${field("playlistName",playlist?.name||"","required maxlength=100")}
+    <small class="note">${t("playlistNameHelp")}</small>
+    <label>${t("playlistTags")}<input name="playlistTags" maxlength="960" value="${esc((playlist?.tags||[]).join(", "))}" placeholder="${t("playlistTagsPlaceholder")}"></label>
+    <small class="note">${t("playlistTagsHelp")}</small></fieldset>`;
+  const presentation=`<fieldset class="channel-section"><legend>${t("playlistPresentation")}</legend>
+    <p class="note">${t("playlistDescriptionHelp")}</p>
+    <label>${t("playlistDescription")}<textarea name="playlistDescription" maxlength="5000" rows="3">${esc(playlist?.description||"")}</textarea></label>
+    <small class="note">${t("playlistAppearanceHelp")}</small>${collectionFields(playlist)}</fieldset>`;
+  simple(playlist?"customizeCollection":"addPlaylist",organization+presentation,
     "save",async data=>{
       await api(playlist?`/playlists/${playlist.id}`:"/playlists",playlist?"PUT":"POST",
-        {name:data.get("playlistName"),...(!playlist&&videoId?{video:videoId}:{}),appearance:readAppearance(data)});
+        {name:data.get("playlistName"),tags:data.get("playlistTags").split(",").map(tag=>tag.trim()).filter(Boolean),
+          description:data.get("playlistDescription"),...(!playlist&&videoId?{video:videoId}:{}),appearance:readAppearance(data)});
       await finish();
     });
 }
