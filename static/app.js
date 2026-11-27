@@ -1508,7 +1508,7 @@ function watch(item, initialJobs=[], autoplay=false) {
               <button type="button" id="captions-toggle" class="player-control captions-control" aria-label="${t("captions")}" title="${t("captions")}" aria-pressed="false" disabled><span aria-hidden="true">CC</span></button>
           <details class="track-settings" id="track-settings">
             <summary aria-label="${t("playerSettings")}" title="${t("playerSettings")}">
-              ${icon("gear")}<span class="track-alert" id="track-alert" hidden></span>
+              ${icon("gear")}<span class="player-quality" id="player-quality" hidden aria-hidden="true"></span>
             </summary>
             <section class="track-settings-panel" aria-label="${t("playerSettings")}">
               <h2>${t("playerSettings")}</h2>
@@ -1585,10 +1585,17 @@ function watch(item, initialJobs=[], autoplay=false) {
   const onSettingsToggle=()=>settingsMenu.open?pinPlayerControls():showPlayerControls();
   const onPlaybackPlaying=showPlayerControls;
   const onPlaybackStopped=pinPlayerControls;
+  const onVideoSurfaceClick=event=>{
+    if (event.button!==0 || event.target.closest(".watch-controls")) return;
+    showPlayerControls();
+    if (player.ended) player.currentTime=0;
+    if (player.paused) player.play().catch(()=>{}); else player.pause();
+  };
   playerFrame.classList.toggle("controls-visible",player.paused || player.ended);
   playerFrame.addEventListener("pointerenter",showPlayerControls);
   playerFrame.addEventListener("pointermove",showPlayerControls);
   playerFrame.addEventListener("focusin",showPlayerControls);
+  playerFrame.addEventListener("click",onVideoSurfaceClick);
   settingsMenu.addEventListener("toggle",onSettingsToggle);
   player.addEventListener("playing",onPlaybackPlaying);
   for (const event of ["pause","ended","waiting","stalled"]) player.addEventListener(event,onPlaybackStopped);
@@ -1778,7 +1785,13 @@ function watch(item, initialJobs=[], autoplay=false) {
     provenance.hidden = !explanation;
     get("audio-fallback").hidden = !video.audio_fallback;
     const failed = jobs.some(job=>job.state==="failed");
-    get("track-alert").hidden = !failed;
+    const videoHeight=Number(video.height)||0;
+    const videoWidth=Number(video.width)||videoHeight;
+    const resolution=Math.min(videoHeight,videoWidth);
+    const quality=resolution>=2160?"4K":resolution>=1440?"2K":resolution>=1080?"FHD":resolution>=720?"HD":"";
+    const qualityBadge=get("player-quality");
+    qualityBadge.textContent=quality;
+    qualityBadge.hidden=!quality;
     settingsButton.setAttribute("aria-label",failed ? `${t("playerSettings")} · ${t("trackAttention")}` : t("playerSettings"));
     const audioTracks = video.audio_tracks || {};
     const subtitles = video.subtitles || {};
@@ -2031,6 +2044,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     playerFrame.removeEventListener("pointerenter",showPlayerControls);
     playerFrame.removeEventListener("pointermove",showPlayerControls);
     playerFrame.removeEventListener("focusin",showPlayerControls);
+    playerFrame.removeEventListener("click",onVideoSurfaceClick);
     settingsMenu.removeEventListener("toggle",onSettingsToggle);
     player.removeEventListener("playing",onPlaybackPlaying);
     for (const event of ["pause","ended","waiting","stalled"]) player.removeEventListener(event,onPlaybackStopped);

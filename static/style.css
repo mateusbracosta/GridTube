@@ -342,8 +342,8 @@ a.accent:hover{background:#ad1627;border-color:#ad1627}
 .track-settings>summary{display:grid;place-items:center;position:relative;list-style:none;width:37px;height:32px;border:1px solid var(--edge);border-radius:8px;color:var(--muted);background:var(--panel)}
 .track-settings>summary::-webkit-details-marker{display:none}
 .track-settings>summary:hover,.track-settings[open]>summary{color:var(--text);background:var(--inside)}
-.track-alert{position:absolute;right:5px;top:4px;border-radius:50%;width:6px;height:6px;background:var(--accent)}
-.track-alert[hidden]{display:none}
+.player-quality{position:absolute;top:-3px;right:-4px;color:#fff;font-size:7px;font-weight:750;line-height:1;background:#e32238;border-radius:2px;padding:1px 2px;letter-spacing:-.2px;box-shadow:0 0 0 1px #111}
+.player-quality[hidden]{display:none}
 .track-settings-panel{position:absolute;top:calc(100% + 8px);right:0;width:min(505px,calc(100vw - 28px));max-height:min(58vh,560px);overflow:auto;background:rgba(24,24,24,.78);backdrop-filter:blur(16px) saturate(125%);-webkit-backdrop-filter:blur(16px) saturate(125%);border:1px solid #ffffff26;border-radius:12px;box-shadow:0 13px 34px #0007;padding:13px;display:grid;gap:10px;color:#f4f4f4}
 .track-settings-panel h2{font-size:15px}
 .track-settings-panel .note{font-size:12px;color:#d0d0d0}
@@ -404,7 +404,8 @@ a.accent:hover{background:#ad1627;border-color:#ad1627}
 .player-volume::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#fff}
 .player-time{min-width:84px;color:#fff;font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
 .track-settings{position:static;display:flex;align-items:center;height:32px;pointer-events:auto}
-.track-settings>summary{width:32px;height:32px;transform:translateY(6px);border:0;border-radius:4px;background:transparent;color:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+.track-settings>summary{width:32px;height:32px;margin:0;transform:none;border:0;border-radius:4px;background:transparent;color:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+.track-settings[open]>summary{margin-bottom:0}
 .track-settings>summary svg{width:18px;height:18px}
 .track-settings>summary:hover,.track-settings[open]>summary{background:#ffffff24;color:#fff}
 .track-settings-panel{top:auto;bottom:calc(32px + 12px);width:min(390px,calc(100vw - 28px));max-height:min(58vh,560px);pointer-events:auto}

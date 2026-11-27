@@ -17,7 +17,7 @@ async function run(){
       '-c:v','libvpx','-deadline','realtime','/fixture/main.webm'],{encoding:'utf8',windowsHide:true});
     assert.equal(encoded.status,0,encoded.stderr||encoded.error?.message);
     const media=fs.readFileSync(path.join(temp,'main.webm'));
-    const video={id:'fixture0001',title:'Offline playback fixture',filename:'main.webm',duration:8,
+    const video={id:'fixture0001',title:'Offline playback fixture',filename:'main.webm',duration:8,width:1920,height:1080,
       state:'ready',position:0,audio:'pt-BR',audio_tracks:{en:'extra.en.m4a'},subtitles:{}};
     server=require('node:http').createServer((req,res)=>{
       (async()=>{
@@ -64,12 +64,20 @@ async function run(){
     await until(()=>evaluate('document.querySelector("#player")?.readyState>=1'),'Main media unavailable');
     const controlLayout=await evaluate('({native:document.querySelector("#player").controls,left:[...document.querySelector(".player-controls-left").children].map(node=>node.id),right:[...document.querySelector(".player-controls-right").children].map(node=>node.id),sizes:[...document.querySelectorAll(".player-controls-left > button,.player-controls-right > button,#track-settings > summary")].map(node=>{const r=node.getBoundingClientRect();return [Math.round(r.width),Math.round(r.height)]}),bounds:{bar:document.querySelector(".watch-controls").getBoundingClientRect().toJSON(),left:document.querySelector(".player-controls-left").getBoundingClientRect().toJSON(),right:document.querySelector(".player-controls-right").getBoundingClientRect().toJSON(),seek:document.querySelector("#player-seek").getBoundingClientRect().toJSON()}})');
     assert.equal(controlLayout.native,false,'The player should use the aligned custom controls rather than browser-native controls');
+    assert.equal(await evaluate('document.querySelector("#player-quality").textContent'),'FHD');
+    assert.equal(await evaluate('document.querySelector("#player-quality").hidden'),false,'Quality badge should match saved resolution metadata');
+    assert.equal(await evaluate('document.querySelector(".track-alert")'),null,'The red alert dot should not appear over the settings gear');
     assert.deepEqual(controlLayout.left,['player-play','player-volume-toggle','player-volume','player-time']);
     assert.deepEqual(controlLayout.right,['captions-toggle','track-settings','theater-toggle','fullscreen-toggle']);
     assert.ok(controlLayout.sizes.every(([width,height])=>width===32&&height===32),`Player buttons should share a 32px hit area: ${JSON.stringify(controlLayout.sizes)}`);
     assert.ok(controlLayout.bounds.left.left<=controlLayout.bounds.bar.left+14&&controlLayout.bounds.right.right>=controlLayout.bounds.bar.right-14&&controlLayout.bounds.seek.width>=controlLayout.bounds.bar.width-24,`Player controls should span the full player width: ${JSON.stringify(controlLayout.bounds)}`);
     await evaluate('document.querySelector("#player").pause()');
+    const closedGear=await evaluate('document.querySelector("#track-settings > summary").getBoundingClientRect().toJSON()');
     assert.equal(await evaluate('document.querySelector(".watch-frame").classList.contains("controls-visible")'),true,'Paused playback should keep the control bar and player settings visible');
+    await evaluate('document.querySelector("#player").click()');
+    await until(()=>evaluate('!document.querySelector("#player").paused'),'Clicking the video surface should start playback');
+    await evaluate('document.querySelector("#player").click()');
+    await until(()=>evaluate('document.querySelector("#player").paused'),'Clicking the video surface should pause playback');
     await evaluate('document.querySelector("#player-volume-toggle").click()');
     assert.equal(await evaluate('document.querySelector("#player").muted'),true,'The volume icon should mute playback');
     await evaluate('document.querySelector("#player-volume-toggle").click()');
@@ -98,6 +106,7 @@ async function run(){
     assert.equal(await evaluate('document.querySelector("[name=watchAudio] option").textContent'),'Original','The source audio should be labeled Original regardless of reported language metadata');
     const controlAlignment=await evaluate('({gear:document.querySelector("#track-settings > summary").getBoundingClientRect().toJSON(),play:document.querySelector("#player-play").getBoundingClientRect().toJSON(),fullscreen:document.querySelector("#fullscreen-toggle").getBoundingClientRect().toJSON()})');
     assert.ok(Math.abs(controlAlignment.gear.top-controlAlignment.play.top)<2&&Math.abs(controlAlignment.gear.bottom-controlAlignment.fullscreen.bottom)<2,`Player icons should share one aligned row: ${JSON.stringify(controlAlignment)}`);
+    assert.ok(Math.abs(closedGear.top-controlAlignment.gear.top)<1&&Math.abs(closedGear.bottom-controlAlignment.gear.bottom)<1,`Opening settings should not shift the gear: ${JSON.stringify({closedGear,openGear:controlAlignment.gear})}`);
     await evaluate('document.querySelector("#playback-speed-menu > summary").click();document.querySelectorAll("[data-playback-rate]")[5].click()');
     assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1.5);
     assert.equal(await evaluate('localStorage.getItem("gridtube.playbackRate")'),'1.5');
