@@ -300,6 +300,14 @@ const translations = {
   useChannel: ["Usar padrão do canal","Use channel default"],
   editRetry: ["Editar opções e tentar novamente","Edit options and retry"],
   playerSettings: ["Configurações do player","Player settings"],
+  pause: ["Pausar","Pause"],
+  mute: ["Ativar som","Unmute"],
+  unmute: ["Desativar som","Mute"],
+  captions: ["Legendas","Captions"],
+  volume: ["Volume","Volume"],
+  seekPosition: ["Posição do vídeo","Seek position"],
+  fullscreen: ["Tela cheia","Fullscreen"],
+  exitFullscreen: ["Sair da tela cheia","Exit fullscreen"],
   playbackSpeed: ["Velocidade da reprodução","Playback speed"],
   normalSpeed: ["Normal","Normal"],
   playerShortcuts: ["Atalhos: Espaço/K reproduzir ou pausar · ←/→ 5 s · J/L 10 s · Shift+&lt; / Shift+&gt; velocidade · R normal · M mudo · F tela cheia · T cinema · C legendas.","Shortcuts: Space/K play or pause · ←/→ 5 sec · J/L 10 sec · Shift+&lt; / Shift+&gt; speed · R normal speed · M mute · F fullscreen · T theater · C captions."],
@@ -386,6 +394,11 @@ const paths = {
   eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff:'<path d="m3 3 18 18M10 5a12 12 0 0 1 12 7 17 17 0 0 1-3 4M6 6a17 17 0 0 0-4 6s4 7 10 7a14 14 0 0 0 5-1M10 10a3 3 0 0 0 4 4"/>',
   play:'<path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/>',
+  pause:'<path d="M9 5v14M15 5v14" stroke-width="3"/>',
+  volume:'<path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9a5 5 0 0 1 0 6m2-8a8 8 0 0 1 0 10"/>',
+  mute:'<path d="M4 10v4h3l5 4V6l-5 4H4zM16 9l5 6m0-6-5 6"/>',
+  fullscreen:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+  exitFullscreen:'<path d="M8 3v5H3m13-5v5h5M3 16h5v5m13-5h-5v5"/>',
   library:'<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
   chart:'<path d="M4 19V5m0 14h17M8 15v-4m5 4V7m5 8v-6"/>',
@@ -1480,9 +1493,19 @@ function watch(item, initialJobs=[], autoplay=false) {
     <div id="watch-layout" class="watch-layout ${theater?"theater":""}">
       <div class="watch-primary">
         <div class="watch-frame ${item.kind==="shorts"?"portrait":""}">
-          <video id="player" controls playsinline preload="metadata" aria-label="${esc(item.title)}"
+          <video id="player" playsinline preload="metadata" aria-label="${esc(item.title)}"
             ${item.thumbnail?`poster="${asset(item.id,item.thumbnail)}"`:""} src="${asset(item.id,item.filename)}"></video>
         <div class="watch-controls">
+          <input id="player-seek" class="player-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="${t("seekPosition")}">
+          <div class="player-controls-row">
+            <div class="player-control-group player-controls-left">
+              <button type="button" id="player-play" class="player-control" aria-label="${t("play")}" title="${t("play")}">${icon("play")}</button>
+              <button type="button" id="player-volume-toggle" class="player-control" aria-label="${t("unmute")}" title="${t("unmute")}">${icon("volume")}</button>
+              <input id="player-volume" class="player-volume" type="range" min="0" max="1" value="1" step="0.05" aria-label="${t("volume")}">
+              <span id="player-time" class="player-time">0:00 / --:--</span>
+            </div>
+            <div class="player-control-group player-controls-right">
+              <button type="button" id="captions-toggle" class="player-control captions-control" aria-label="${t("captions")}" title="${t("captions")}" aria-pressed="false" disabled><span aria-hidden="true">CC</span></button>
           <details class="track-settings" id="track-settings">
             <summary aria-label="${t("playerSettings")}" title="${t("playerSettings")}">
               ${icon("gear")}<span class="track-alert" id="track-alert" hidden></span>
@@ -1508,6 +1531,10 @@ function watch(item, initialJobs=[], autoplay=false) {
               <div id="track-jobs" aria-live="polite"></div>
             </section>
           </details>
+              <button type="button" id="theater-toggle" class="player-control" aria-label="${t("theater")}" title="${t("theater")}" aria-pressed="${theater}">${icon("theater")}</button>
+              <button type="button" id="fullscreen-toggle" class="player-control" aria-label="${t("fullscreen")}" title="${t("fullscreen")}">${icon("fullscreen")}</button>
+            </div>
+          </div>
         </div>
         </div>
         <div class="player-meta">
@@ -1534,6 +1561,9 @@ function watch(item, initialJobs=[], autoplay=false) {
   const saved = get("saved-tracks");
   const settingsMenu = get("track-settings");
   const settingsButton = settingsMenu.querySelector("summary");
+  const playToggle=get("player-play"), volumeToggle=get("player-volume-toggle"), volumeControl=get("player-volume");
+  const seekControl=get("player-seek"), playerTime=get("player-time"), captionsToggle=get("captions-toggle");
+  const theaterToggle=get("theater-toggle"), fullscreenToggle=get("fullscreen-toggle");
   const speedMenu = get("playback-speed-menu");
   const speedValue = get("playback-speed-value");
   const description = get("watch-description");
@@ -1541,6 +1571,27 @@ function watch(item, initialJobs=[], autoplay=false) {
   let audio = "", subtitle = "", signature = "", trackSignature = "", availableSignature = "";
   let last = item.position || 0, requestedTime = last, resume = autoplay, initialized = false;
   let polling = false, closed = false, loadingNext = false, lastPoll = performance.now();
+  let controlsTimer=0;
+  const showPlayerControls=()=>{
+    clearTimeout(controlsTimer);
+    playerFrame.classList.add("controls-visible");
+    if (!player.paused && !player.ended && !settingsMenu.open)
+      controlsTimer=setTimeout(()=>playerFrame.classList.remove("controls-visible"),2200);
+  };
+  const pinPlayerControls=()=>{
+    clearTimeout(controlsTimer);
+    playerFrame.classList.add("controls-visible");
+  };
+  const onSettingsToggle=()=>settingsMenu.open?pinPlayerControls():showPlayerControls();
+  const onPlaybackPlaying=showPlayerControls;
+  const onPlaybackStopped=pinPlayerControls;
+  playerFrame.classList.toggle("controls-visible",player.paused || player.ended);
+  playerFrame.addEventListener("pointerenter",showPlayerControls);
+  playerFrame.addEventListener("pointermove",showPlayerControls);
+  playerFrame.addEventListener("focusin",showPlayerControls);
+  settingsMenu.addEventListener("toggle",onSettingsToggle);
+  player.addEventListener("playing",onPlaybackPlaying);
+  for (const event of ["pause","ended","waiting","stalled"]) player.addEventListener(event,onPlaybackStopped);
 
   function setPlaybackRate(rate,announce=false) {
     if (!playbackRates.includes(rate)) return;
@@ -1618,12 +1669,29 @@ function watch(item, initialJobs=[], autoplay=false) {
       track.addCue(centered);
     }
   };
+  const syncCaptionsButton = () => {
+    const choice=saved.querySelector('[name="watchSubtitles"]');
+    const available=choice?[...choice.options].filter(option=>option.value):[];
+    captionsToggle.disabled=!available.length;
+    captionsToggle.setAttribute("aria-pressed",String(Boolean(subtitle&&available.some(option=>option.value===subtitle))));
+  };
+  const toggleCaptions = () => {
+    const choice=saved.querySelector('[name="watchSubtitles"]');
+    if (!choice) return;
+    const available=[...choice.options].find(option=>option.value);
+    const next=subtitle?"":available?.value;
+    if (next===undefined) return;
+    choice.value=next;
+    subtitle=next;
+    setSubtitle();
+  };
   const setSubtitle = () => {
     for (const node of player.querySelectorAll("track")) {
       const selected = node.srclang === subtitle;
       node.track.mode = selected ? "showing" : "disabled";
       if (selected) positionSubtitles(node);
     }
+    syncCaptionsButton();
   };
   const changeAudio = (next, position=initialized?player.currentTime:requestedTime,
                        playing=initialized?!player.paused:resume) => {
@@ -1841,8 +1909,50 @@ function watch(item, initialJobs=[], autoplay=false) {
     app.querySelector(".shell").classList.toggle("cinema",enabled);
     localStorage.setItem("gridtube.theater",String(enabled));
     get("theater-mode").setAttribute("aria-pressed",String(enabled));
+    theaterToggle.setAttribute("aria-pressed",String(enabled));
   }
   get("theater-mode").onclick = toggleTheater;
+  theaterToggle.onclick=toggleTheater;
+  function syncPlayerControls() {
+    const playing=!player.paused&&!player.ended;
+    playToggle.innerHTML=icon(playing?"pause":"play");
+    playToggle.setAttribute("aria-label",t(playing?"pause":"play"));
+    playToggle.title=t(playing?"pause":"play");
+    const muted=player.muted||player.volume===0;
+    volumeToggle.innerHTML=icon(muted?"mute":"volume");
+    volumeToggle.setAttribute("aria-label",t(muted?"unmute":"mute"));
+    volumeToggle.title=t(muted?"unmute":"mute");
+    volumeControl.value=String(player.volume);
+    const total=Number.isFinite(player.duration)?player.duration:0;
+    playerTime.textContent=`${duration(player.currentTime)||"0:00"} / ${duration(total)||"--:--"}`;
+    const progress=total>0?Math.min(1,player.currentTime/total):0;
+    seekControl.value=String(Math.round(progress*1000));
+    seekControl.style.setProperty("--seek-progress",`${progress*100}%`);
+    const fullscreen=document.fullscreenElement===playerFrame||document.webkitFullscreenElement===playerFrame||player.webkitDisplayingFullscreen;
+    fullscreenToggle.innerHTML=icon(fullscreen?"exitFullscreen":"fullscreen");
+    fullscreenToggle.setAttribute("aria-label",t(fullscreen?"exitFullscreen":"fullscreen"));
+    fullscreenToggle.title=t(fullscreen?"exitFullscreen":"fullscreen");
+    syncCaptionsButton();
+  }
+  playToggle.onclick=()=>player.paused?player.play().catch(()=>{}):player.pause();
+  volumeToggle.onclick=()=>{
+    if (player.muted||player.volume===0) {if(player.volume===0)player.volume=.5;player.muted=false;}
+    else player.muted=true;
+    syncPlayerControls();
+  };
+  volumeControl.oninput=()=>{player.volume=Number(volumeControl.value);player.muted=player.volume===0;syncPlayerControls();};
+  seekControl.oninput=()=>{if(Number.isFinite(player.duration)&&player.duration>0)player.currentTime=player.duration*Number(seekControl.value)/1000;};
+  captionsToggle.onclick=toggleCaptions;
+  fullscreenToggle.onclick=()=>{
+    if (document.fullscreenElement||document.webkitFullscreenElement) (document.exitFullscreen||document.webkitExitFullscreen)?.call(document)?.catch?.(()=>{});
+    else if (playerFrame.requestFullscreen) playerFrame.requestFullscreen().catch(()=>{});
+    else if (player.webkitEnterFullscreen) player.webkitEnterFullscreen();
+  };
+  for (const event of ["play","playing","pause","ended","timeupdate","durationchange","loadedmetadata","volumechange","seeking","seeked"])
+    player.addEventListener(event,syncPlayerControls);
+  document.addEventListener("fullscreenchange",syncPlayerControls);
+  document.addEventListener("webkitfullscreenchange",syncPlayerControls);
+  syncPlayerControls();
   get("expand-description").onclick = event=>{
     const expanded = description.classList.toggle("expanded");
     event.currentTarget.setAttribute("aria-expanded",String(expanded));
@@ -1894,11 +2004,8 @@ function watch(item, initialJobs=[], autoplay=false) {
     } else if (key==="t") {
       toggleTheater();
     } else if (key==="c") {
-      const choice = saved.querySelector("[name=watchSubtitles]");
-      if (choice.options.length<2) return;
-      choice.selectedIndex = subtitle ? 0 : 1;
-      subtitle = choice.value;
-      setSubtitle();
+      if (captionsToggle.disabled) return;
+      toggleCaptions();
     } else return;
     event.preventDefault();
   }
@@ -1916,10 +2023,21 @@ function watch(item, initialJobs=[], autoplay=false) {
     closed = true;
     clearInterval(timer);
     clearInterval(watchTimer);
+    clearTimeout(controlsTimer);
     flushWatchTime(true);
     player.pause();
     onHide();
     player.removeEventListener("playing",resumeWatchTime);
+    playerFrame.removeEventListener("pointerenter",showPlayerControls);
+    playerFrame.removeEventListener("pointermove",showPlayerControls);
+    playerFrame.removeEventListener("focusin",showPlayerControls);
+    settingsMenu.removeEventListener("toggle",onSettingsToggle);
+    player.removeEventListener("playing",onPlaybackPlaying);
+    for (const event of ["pause","ended","waiting","stalled"]) player.removeEventListener(event,onPlaybackStopped);
+    for (const event of ["play","playing","pause","ended","timeupdate","durationchange","loadedmetadata","volumechange","seeking","seeked"])
+      player.removeEventListener(event,syncPlayerControls);
+    document.removeEventListener("fullscreenchange",syncPlayerControls);
+    document.removeEventListener("webkitfullscreenchange",syncPlayerControls);
     for (const event of ["pause","waiting","stalled","seeking","ended"]) player.removeEventListener(event,pauseWatchTime);
     player.removeEventListener("seeked",resumeWatchTime);
     window.removeEventListener("pagehide",onHide);
