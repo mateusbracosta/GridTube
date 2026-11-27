@@ -10,7 +10,9 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         root = Path(self.temporary.name)
-        app = create_app(root / "data", root / "archive", workers=False)
+        self.data = root / "data"
+        self.archive_path = root / "archive"
+        app = create_app(self.data, self.archive_path, workers=False)
         self.client = app.test_client()
         self.archive = app.extensions["archive"]
 
@@ -32,7 +34,8 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"today": 75, "week": 195, "month": 195, "all_time": 255,
                                         "videos_today": 0, "videos_week": 0, "videos_month": 0,
-                                        "videos_all_time": 0})
+                                        "videos_all_time": 0, "completed_today": 0, "completed_week": 0,
+                                        "completed_month": 0, "completed_all_time": 0})
 
     def test_records_are_bounded_and_input_is_validated(self):
         for day, seconds in (("2026-02-30", 10), ("2026-11-26", 0), ("2026-11-26", 61),
@@ -55,17 +58,35 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         first, second = "fixture0001", "fixture0002"
         self.add_ready_video(first)
         self.add_ready_video(second)
-        for day, video_id in (("2026-11-26", first), ("2026-11-26", first),
-                              ("2026-11-24", first), ("2026-11-20", second)):
-            response = self.client.post("/api/watch-video", json={"day": day, "video_id": video_id})
+        for day, video_id, completed in (("2026-11-26", first, False), ("2026-11-26", first, True),
+                                         ("2026-11-24", first, False), ("2026-11-20", second, True)):
+            response = self.client.post("/api/watch-video", json={"day": day, "video_id": video_id,
+                                                                  "completed": completed})
             self.assertEqual(response.status_code, 200, response.json)
         response = self.client.get("/api/statistics?today=2026-11-26&week=2026-11-23&month=2026-11-01")
         self.assertEqual(response.json["videos_today"], 1)
         self.assertEqual(response.json["videos_week"], 1)
         self.assertEqual(response.json["videos_month"], 2)
         self.assertEqual(response.json["videos_all_time"], 2)
+        self.assertEqual(response.json["completed_today"], 1)
+        self.assertEqual(response.json["completed_week"], 1)
+        self.assertEqual(response.json["completed_month"], 2)
+        self.assertEqual(response.json["completed_all_time"], 2)
+        self.assertEqual(self.client.post("/api/watch-video", json={
+            "day": "2026-11-26", "video_id": first, "completed": "yes"
+        }).status_code, 400)
         with self.client.get("/api/system/backup") as backup:
             self.assertIn(b'"table": "watch_video_day"', backup.data)
+
+    def test_existing_watch_video_table_migrates_with_completion_default(self):
+        with self.archive.db() as db:
+            db.execute("INSERT INTO watch_video_day(day,video_id) VALUES('2026-11-26','fixture0001')")
+            db.execute("ALTER TABLE watch_video_day DROP COLUMN completed")
+        app = create_app(self.data, self.archive_path, workers=False)
+        with app.extensions["archive"].db() as db:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(watch_video_day)")}
+            self.assertIn("completed", columns)
+            self.assertEqual(db.execute("SELECT completed FROM watch_video_day WHERE video_id='fixture0001'").fetchone()[0], 0)
 
     def test_invalid_video_view_is_rejected(self):
         self.add_ready_video("fixture0001")

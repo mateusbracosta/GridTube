@@ -9,6 +9,8 @@ const translations = {
   allTime: ["TODO O PERÍODO","ALL TIME"],
   videoSingular: ["vídeo","video"],
   videoPlural: ["vídeos","videos"],
+  completionSingular: ["completo","completed"],
+  completionPlural: ["completos","completed"],
   resume: ["Continuar assistindo","Continue watching"],
   inbox: ["Avulsos","Unfiled"],
   downloads: ["Downloads","Downloads"],
@@ -790,13 +792,19 @@ function localDay(date) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 }
 function formatWatchTime(seconds) {
-  const minutes=Math.floor(Math.max(0,Number(seconds)||0)/60);
+  const totalSeconds=Math.floor(Math.max(0,Number(seconds)||0));
+  if(totalSeconds>0&&totalSeconds<60) return `${totalSeconds} ${locale==="en"?"sec":"s"}`;
+  const minutes=Math.floor(totalSeconds/60);
   const hours=Math.floor(minutes/60), remainder=minutes%60;
   return hours ? `${hours} ${locale==="en"?"hr":"h"} ${remainder} min` : `${minutes} min`;
 }
 function formatVideoCount(count) {
   const value=Math.max(0,Number(count)||0);
   return `${new Intl.NumberFormat(locale).format(value)} ${t(value===1?"videoSingular":"videoPlural")}`;
+}
+function formatCompletedCount(count) {
+  const value=Math.max(0,Number(count)||0);
+  return `${new Intl.NumberFormat(locale).format(value)} ${t(value===1?"completionSingular":"completionPlural")}`;
 }
 async function loadStatistics(id) {
   const today=new Date(), week=new Date(today), month=new Date(today);
@@ -807,15 +815,15 @@ async function loadStatistics(id) {
     const values=await api(`/statistics?${params}`);
     if(id!==lastRequest || scope!=="stats") return;
     prior=JSON.stringify(["stats",values,locale]); displayed=[];
-    const periods=[["today",values.today,values.videos_today],["thisWeek",values.week,values.videos_week],
-      ["thisMonth",values.month,values.videos_month],["allTime",values.all_time,values.videos_all_time]];
+    const periods=[["today",values.videos_today,values.completed_today],["thisWeek",values.videos_week,values.completed_week],
+      ["thisMonth",values.videos_month,values.completed_month],["allTime",values.videos_all_time,values.completed_all_time]];
     get("library").innerHTML=`<div class="page-head"><h1>${t("statistics")}</h1></div>
       <section class="watch-statistics" aria-label="${t("watchTime")}"><h2>${t("watchTime")}</h2>
       <div class="watch-stat-grid">${[["today",values.today],["thisWeek",values.week],["thisMonth",values.month],["allTime",values.all_time]].map(([label,value])=>
         `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(value)}</strong></article>`).join("")}</div></section>
       <section class="watch-statistics watch-video-statistics" aria-label="${t("videosWatched")}"><h2>${t("videosWatched")}</h2>
-      <div class="watch-stat-grid">${periods.map(([label,,count])=>`<article class="watch-stat-card"><span>${t(label)}</span>
-        <strong>${formatVideoCount(count)}</strong></article>`).join("")}</div></section>`;
+      <div class="watch-stat-grid">${periods.map(([label,count,completed])=>`<article class="watch-stat-card"><span>${t(label)}</span>
+        <strong>${formatVideoCount(count)}</strong><small class="watch-stat-completed">${formatCompletedCount(completed)}</small></article>`).join("")}</div></section>`;
   } catch(error) {
     if(id===lastRequest) get("library").textContent=t(error.message);
   }
@@ -1630,12 +1638,15 @@ function watch(item, initialJobs=[], autoplay=false) {
       body:JSON.stringify({position}),keepalive}).catch(()=>{});
   };
   let watchAnchor=null, watchMillis=0, watchSessionMillis=0, watchViewRecorded=false, watchViewPending=false;
-  const recordWatchedVideo = keepalive => {
-    if (watchViewRecorded || watchViewPending) return;
-    watchViewPending=true;
+  let watchCompletionRecorded=false, watchCompletionPending=false;
+  const recordWatchedVideo = (completed=false,keepalive=false) => {
+    if(completed){if(watchCompletionRecorded||watchCompletionPending)return;watchCompletionPending=true;}
+    else if(watchViewRecorded||watchViewPending)return;
+    if(!completed)watchViewPending=true;
     fetch("/api/watch-video",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({day:localDay(new Date()),video_id:item.id}),keepalive})
-      .then(response=>{if(response.ok)watchViewRecorded=true;}).catch(()=>{}).finally(()=>{watchViewPending=false;});
+      body:JSON.stringify({day:localDay(new Date()),video_id:item.id,completed}),keepalive})
+      .then(response=>{if(response.ok){watchViewRecorded=true;if(completed)watchCompletionRecorded=true;}}).catch(()=>{})
+      .finally(()=>{if(completed)watchCompletionPending=false;else watchViewPending=false;});
   };
   const flushWatchTime = keepalive => {
     if (watchAnchor===null) return;
@@ -1643,7 +1654,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     watchMillis+=elapsed;
     watchSessionMillis+=elapsed;
     watchAnchor=null;
-    if (watchSessionMillis>=30000) recordWatchedVideo(keepalive);
+    if (watchSessionMillis>=30000) recordWatchedVideo(false,keepalive);
     let seconds=Math.floor(watchMillis/1000);
     const day=localDay(new Date());
     while (seconds>0) {
@@ -1730,7 +1741,7 @@ function watch(item, initialJobs=[], autoplay=false) {
   player.ontimeupdate = ()=>{if(Math.abs(player.currentTime-last)>=10) update(player.currentTime);};
   player.onseeked = ()=>update(player.currentTime);
   player.onpause = ()=>update(player.ended?0:player.currentTime);
-  player.onended = ()=>{flushWatchTime(false);if(watchSessionMillis>0)recordWatchedVideo(true);update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
+  player.onended = ()=>{flushWatchTime(true);recordWatchedVideo(true,true);update(0,true);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
 
   async function queue(kind,code,retry=false) {
     const result = await api(endpoint,"POST",{kind,code,retry});

@@ -75,11 +75,13 @@ main{max-width:1610px;margin:auto;padding:30px clamp(18px,3.3vw,48px) 55px}
 .empty{padding:28px 21px;line-height:1.6;background:var(--panel);border:1px dashed #3a3a3a;border-radius:var(--radius);color:var(--muted)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));gap:23px 18px}
 .watch-statistics{max-width:940px}
+.watch-video-statistics{margin-top:24px}
 .watch-statistics h2{margin-bottom:12px;font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
 .watch-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .watch-stat-card{display:grid;gap:7px;min-height:76px;padding:14px 16px;background:var(--panel);border:1px solid color-mix(in srgb,var(--edge),transparent 40%);border-radius:10px}
 .watch-stat-card span{font-size:11px;color:var(--muted);letter-spacing:.04em}
 .watch-stat-card strong{font-size:17px;font-weight:650}
+.watch-stat-completed{font-size:12px;color:var(--muted)}
 :root[data-theme="light"] .watch-stat-card{background:#fff;border-color:var(--edge)}
 .card{min-width:0}
 .card{position:relative;border-radius:12px}
@@ -342,7 +344,7 @@ a.accent:hover{background:#ad1627;border-color:#ad1627}
 .track-settings>summary{display:grid;place-items:center;position:relative;list-style:none;width:37px;height:32px;border:1px solid var(--edge);border-radius:8px;color:var(--muted);background:var(--panel)}
 .track-settings>summary::-webkit-details-marker{display:none}
 .track-settings>summary:hover,.track-settings[open]>summary{color:var(--text);background:var(--inside)}
-.player-quality{position:absolute;top:-3px;right:-4px;color:#fff;font-size:7px;font-weight:750;line-height:1;background:#e32238;border-radius:2px;padding:1px 2px;letter-spacing:-.2px;box-shadow:0 0 0 1px #111}
+.player-quality{position:absolute;top:4px;right:3px;color:#fff;font-size:7px;font-weight:750;line-height:1;background:#e32238;border-radius:2px;padding:1px 2px;letter-spacing:-.2px;box-shadow:0 0 0 1px #111}
 .player-quality[hidden]{display:none}
 .track-settings-panel{position:absolute;top:calc(100% + 8px);right:0;width:min(505px,calc(100vw - 28px));max-height:min(58vh,560px);overflow:auto;background:rgba(24,24,24,.78);backdrop-filter:blur(16px) saturate(125%);-webkit-backdrop-filter:blur(16px) saturate(125%);border:1px solid #ffffff26;border-radius:12px;box-shadow:0 13px 34px #0007;padding:13px;display:grid;gap:10px;color:#f4f4f4}
 .track-settings-panel h2{font-size:15px}

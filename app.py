@@ -71,7 +71,8 @@ def publication_order(value):
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), prefs TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0 CHECK(seconds BETWEEN 0 AND 86400));
-CREATE TABLE IF NOT EXISTS watch_video_day (day TEXT NOT NULL, video_id TEXT NOT NULL, PRIMARY KEY(day,video_id));
+CREATE TABLE IF NOT EXISTS watch_video_day (day TEXT NOT NULL, video_id TEXT NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0,1)), PRIMARY KEY(day,video_id));
 CREATE TABLE IF NOT EXISTS system_event (
     id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, area TEXT NOT NULL,
     code TEXT NOT NULL, severity TEXT NOT NULL, detail TEXT
@@ -303,6 +304,9 @@ class Archive:
                     if column not in columns:
                         db.execute(f"ALTER TABLE video ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
             db.executescript(SCHEMA)
+            watch_video_columns = {row["name"] for row in db.execute("PRAGMA table_info(watch_video_day)")}
+            if "completed" not in watch_video_columns:
+                db.execute("ALTER TABLE watch_video_day ADD COLUMN completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0,1))")
             playlist_columns = {row["name"] for row in db.execute("PRAGMA table_info(playlist)")}
             if "description" not in playlist_columns:
                 db.execute("ALTER TABLE playlist ADD COLUMN description TEXT NOT NULL DEFAULT ''")
@@ -1923,7 +1927,12 @@ def create_app(data=None, root=None, workers=True):
                 COUNT(DISTINCT CASE WHEN day=? THEN video_id END) AS videos_today,
                 COUNT(DISTINCT CASE WHEN day>=? THEN video_id END) AS videos_week,
                 COUNT(DISTINCT CASE WHEN day>=? THEN video_id END) AS videos_month,
-                COUNT(DISTINCT video_id) AS videos_all_time FROM watch_video_day""", dates).fetchone()
+                COUNT(DISTINCT video_id) AS videos_all_time,
+                COUNT(DISTINCT CASE WHEN day=? AND completed=1 THEN video_id END) AS completed_today,
+                COUNT(DISTINCT CASE WHEN day>=? AND completed=1 THEN video_id END) AS completed_week,
+                COUNT(DISTINCT CASE WHEN day>=? AND completed=1 THEN video_id END) AS completed_month,
+                COUNT(DISTINCT CASE WHEN completed=1 THEN video_id END) AS completed_all_time
+                FROM watch_video_day""", dates * 2).fetchone()
             return jsonify(**dict(row), **dict(videos))
 
     @app.post("/api/watch-time")
@@ -1945,17 +1954,19 @@ def create_app(data=None, root=None, workers=True):
     @app.post("/api/watch-video")
     def record_watched_video():
         data = local_change()
-        day, video_id = data.get("day"), data.get("video_id")
+        day, video_id, completed = data.get("day"), data.get("video_id"), data.get("completed", False)
         try:
             parsed = datetime.strptime(day, "%Y-%m-%d")
         except (TypeError, ValueError):
             raise ValueError("invalid_watch_time")
-        if (parsed.strftime("%Y-%m-%d") != day or not isinstance(video_id, str)
+        if (parsed.strftime("%Y-%m-%d") != day or not isinstance(video_id, str) or type(completed) is not bool
                 or not collector.VIDEO_ID.fullmatch(video_id)):
             raise ValueError("invalid_watch_time")
         with archive.db() as db:
             archive.ready_video(db, video_id)
-            db.execute("INSERT OR IGNORE INTO watch_video_day(day,video_id) VALUES (?,?)", (day, video_id))
+            db.execute("""INSERT INTO watch_video_day(day,video_id,completed) VALUES (?,?,?)
+                ON CONFLICT(day,video_id) DO UPDATE SET completed=MAX(watch_video_day.completed,excluded.completed)""",
+                (day, video_id, int(completed)))
         return jsonify(ok=True)
 
     @app.put("/api/settings")

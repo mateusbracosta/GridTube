@@ -11,6 +11,7 @@ async function run(){
   let watchedRequests=0;
   let watchSeconds=0;
   let watchedVideoRequests=0;
+  let completedVideoRequests=0;
   try{
     const encoded=spawnSync('docker',['run','--rm','--network','none','-v',`${temp}:/fixture`,image,
       'ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=black:s=160x90:r=5:d=8','-an',
@@ -30,9 +31,11 @@ async function run(){
         if(url==='/static/icon.svg')return send('image/svg+xml',fs.readFileSync('static/icon.svg'));
         if(url==='/favicon.ico')return send('image/x-icon',fs.readFileSync('static/favicon.ico'));
         if(url==='/api/state')return json({channels:[],playlists:[],counts:{ready:1},settings:{}});
-        if(url==='/api/statistics')return json({today:420,week:7380,month:28800,all_time:42180,videos_today:1,videos_week:2,videos_month:3,videos_all_time:4});
+        if(url==='/api/statistics')return json({today:watchSeconds,week:watchSeconds,month:watchSeconds,all_time:watchSeconds,
+          videos_today:watchedVideoRequests?1:0,videos_week:watchedVideoRequests?1:0,videos_month:watchedVideoRequests?1:0,videos_all_time:watchedVideoRequests?1:0,
+          completed_today:completedVideoRequests?1:0,completed_week:completedVideoRequests?1:0,completed_month:completedVideoRequests?1:0,completed_all_time:completedVideoRequests?1:0});
         if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;watchSeconds+=JSON.parse(body).seconds;return json({ok:true});}
-        if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;assert.equal(JSON.parse(body).video_id,'fixture0001');watchedVideoRequests++;return json({ok:true});}
+        if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);assert.equal(record.video_id,'fixture0001');watchedVideoRequests++;if(record.completed)completedVideoRequests++;return json({ok:true});}
         if(url==='/api/videos')return json({videos:[video],total:1});
         if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[]});
         if(url==='/api/videos/fixture0001/progress'){for await(const chunk of req){}return json({ok:true});}
@@ -66,6 +69,8 @@ async function run(){
     assert.equal(controlLayout.native,false,'The player should use the aligned custom controls rather than browser-native controls');
     assert.equal(await evaluate('document.querySelector("#player-quality").textContent'),'FHD');
     assert.equal(await evaluate('document.querySelector("#player-quality").hidden'),false,'Quality badge should match saved resolution metadata');
+    const badgePosition=await evaluate('({badge:document.querySelector("#player-quality").getBoundingClientRect().toJSON(),gear:document.querySelector("#track-settings svg").getBoundingClientRect().toJSON()})');
+    assert.ok(badgePosition.badge.left<badgePosition.gear.right&&badgePosition.badge.right>badgePosition.gear.left&&badgePosition.badge.top<badgePosition.gear.bottom&&badgePosition.badge.bottom>badgePosition.gear.top,`Resolution badge should sit close against the settings gear: ${JSON.stringify(badgePosition)}`);
     assert.equal(await evaluate('document.querySelector(".track-alert")'),null,'The red alert dot should not appear over the settings gear');
     assert.deepEqual(controlLayout.left,['player-play','player-volume-toggle','player-volume','player-time']);
     assert.deepEqual(controlLayout.right,['captions-toggle','track-settings','theater-toggle','fullscreen-toggle']);
@@ -153,10 +158,14 @@ async function run(){
     assert.ok(watchSeconds>=7,`Full playback should record the real played time, got ${watchSeconds} seconds`);
     await evaluate('document.querySelector("[data-action=scope][data-value=stats]").click()');
     await until(()=>evaluate('document.querySelector(".watch-stat-grid")?.children.length===4'),'Statistics page did not render');
-    assert.equal(await evaluate('document.querySelector(".watch-stat-card strong").textContent'),'7 min');
     assert.equal(await evaluate('document.querySelectorAll(".watch-video-statistics .watch-stat-card").length'),4);
     assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-card strong").textContent'),'1 vídeo');
-    console.log('Chromium verified full-video watch-time recording, watched-video counting, completion marking, audio fallback, player settings and both four-card statistics groups.');
+    assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-completed").textContent'),'1 completo');
+    const watchTimeLabel=await evaluate('document.querySelector(".watch-statistics:not(.watch-video-statistics) .watch-stat-card strong").textContent');
+    assert.ok(watchSeconds>0,`Playback time requests should store seconds, got ${watchSeconds}`);
+    assert.notEqual(watchTimeLabel,'0 min','Sub-minute watch time should show its seconds instead of looking unrecorded');
+    assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".watch-video-statistics")).marginTop)>=24'),'Videos watched section should have spacing above it');
+    console.log('Chromium verified sub-minute watch time, completed-video counts, statistics spacing, close quality badge, playback and settings.');
   }finally{
     socket?.close();if(browser&&browser.exitCode===null){const done=new Promise(resolve=>browser.once('exit',resolve));browser.kill();await Promise.race([done,delay(2000)]);}
     if(server){server.closeAllConnections();server.close();}
