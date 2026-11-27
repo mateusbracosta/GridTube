@@ -10,6 +10,7 @@ async function run(){
   let browser,socket,server;
   let watchedRequests=0;
   let watchSeconds=0;
+  let watchedVideoRequests=0;
   try{
     const encoded=spawnSync('docker',['run','--rm','--network','none','-v',`${temp}:/fixture`,image,
       'ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=black:s=160x90:r=5:d=8','-an',
@@ -29,8 +30,9 @@ async function run(){
         if(url==='/static/icon.svg')return send('image/svg+xml',fs.readFileSync('static/icon.svg'));
         if(url==='/favicon.ico')return send('image/x-icon',fs.readFileSync('static/favicon.ico'));
         if(url==='/api/state')return json({channels:[],playlists:[],counts:{ready:1},settings:{}});
-        if(url==='/api/statistics')return json({today:420,week:7380,month:28800,all_time:42180});
+        if(url==='/api/statistics')return json({today:420,week:7380,month:28800,all_time:42180,videos_today:1,videos_week:2,videos_month:3,videos_all_time:4});
         if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;watchSeconds+=JSON.parse(body).seconds;return json({ok:true});}
+        if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;assert.equal(JSON.parse(body).video_id,'fixture0001');watchedVideoRequests++;return json({ok:true});}
         if(url==='/api/videos')return json({videos:[video],total:1});
         if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[]});
         if(url==='/api/videos/fixture0001/progress'){for await(const chunk of req){}return json({ok:true});}
@@ -62,6 +64,9 @@ async function run(){
     await until(()=>evaluate('document.querySelector("#player")?.readyState>=1'),'Main media unavailable');
     await evaluate('document.querySelector("#track-settings > summary").click()');
     assert.equal(await evaluate('document.querySelector("#playback-speed-menu")?.isConnected&&document.querySelector("#saved-tracks [name=watchAudio]")&&document.querySelector("#saved-tracks [name=watchSubtitles]")&&document.querySelector("#theater-mode")?.closest(".track-settings-panel")===document.querySelector(".track-settings-panel")'),true,'Playback speed, audio, subtitles and theater mode should share the player settings panel');
+    assert.equal(await evaluate('document.querySelector("[name=watchAudio] option").textContent'),'Original','The source audio should be labeled Original regardless of reported language metadata');
+    const controlAlignment=await evaluate('({videoBottom:document.querySelector("#player").getBoundingClientRect().bottom,gearBottom:document.querySelector("#track-settings > summary").getBoundingClientRect().bottom,controls:document.querySelector(".watch-controls").getBoundingClientRect().toJSON()})');
+    assert.ok(Math.abs(controlAlignment.videoBottom-controlAlignment.gearBottom)<8,`Player settings gear should sit on the bottom control bar: ${JSON.stringify(controlAlignment)}`);
     await evaluate('document.querySelector("#playback-speed-menu > summary").click();document.querySelectorAll("[data-playback-rate]")[5].click()');
     assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1.5);
     assert.equal(await evaluate('localStorage.getItem("gridtube.playbackRate")'),'1.5');
@@ -101,12 +106,17 @@ async function run(){
     await delay(1200);
     await evaluate('document.querySelector("#player").pause()');
     await until(()=>watchSeconds>0,'Continuous playback time was not recorded on pause');
-    await evaluate('document.querySelector("#player").currentTime=7.5;document.querySelector("#player").play()');
+    await evaluate('document.querySelector("#player").currentTime=0;document.querySelector("#player").playbackRate=1;document.querySelector("#player").play()');
+    await until(()=>evaluate('document.querySelector("#player").ended'),'Full fixture video did not finish');
     await until(()=>watchedRequests===1,'Finishing playback did not mark the video watched');
+    await until(()=>watchedVideoRequests===1,'Finishing a short video did not record it as watched');
+    assert.ok(watchSeconds>=7,`Full playback should record the real played time, got ${watchSeconds} seconds`);
     await evaluate('document.querySelector("[data-action=scope][data-value=stats]").click()');
     await until(()=>evaluate('document.querySelector(".watch-stat-grid")?.children.length===4'),'Statistics page did not render');
     assert.equal(await evaluate('document.querySelector(".watch-stat-card strong").textContent'),'7 min');
-    console.log('Chromium verified real WebM playback, completion marking, audio fallback, player settings and the four watch-time statistics cards.');
+    assert.equal(await evaluate('document.querySelectorAll(".watch-video-statistics .watch-stat-card").length'),4);
+    assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-card strong").textContent'),'1 vídeo');
+    console.log('Chromium verified full-video watch-time recording, watched-video counting, completion marking, audio fallback, player settings and both four-card statistics groups.');
   }finally{
     socket?.close();if(browser&&browser.exitCode===null){const done=new Promise(resolve=>browser.once('exit',resolve));browser.kill();await Promise.race([done,delay(2000)]);}
     if(server){server.closeAllConnections();server.close();}

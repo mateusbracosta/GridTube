@@ -71,6 +71,7 @@ def publication_order(value):
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), prefs TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0 CHECK(seconds BETWEEN 0 AND 86400));
+CREATE TABLE IF NOT EXISTS watch_video_day (day TEXT NOT NULL, video_id TEXT NOT NULL, PRIMARY KEY(day,video_id));
 CREATE TABLE IF NOT EXISTS system_event (
     id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, area TEXT NOT NULL,
     code TEXT NOT NULL, severity TEXT NOT NULL, detail TEXT
@@ -1918,7 +1919,12 @@ def create_app(data=None, root=None, workers=True):
                 COALESCE(SUM(CASE WHEN day>=? THEN seconds ELSE 0 END),0) AS week,
                 COALESCE(SUM(CASE WHEN day>=? THEN seconds ELSE 0 END),0) AS month,
                 COALESCE(SUM(seconds),0) AS all_time FROM watch_time""", dates).fetchone()
-            return jsonify(dict(row))
+            videos = db.execute("""SELECT
+                COUNT(DISTINCT CASE WHEN day=? THEN video_id END) AS videos_today,
+                COUNT(DISTINCT CASE WHEN day>=? THEN video_id END) AS videos_week,
+                COUNT(DISTINCT CASE WHEN day>=? THEN video_id END) AS videos_month,
+                COUNT(DISTINCT video_id) AS videos_all_time FROM watch_video_day""", dates).fetchone()
+            return jsonify(**dict(row), **dict(videos))
 
     @app.post("/api/watch-time")
     def record_watch_time():
@@ -1934,6 +1940,22 @@ def create_app(data=None, root=None, workers=True):
             db.execute("""INSERT INTO watch_time(day,seconds) VALUES (?,?)
                 ON CONFLICT(day) DO UPDATE SET seconds=MIN(86400,watch_time.seconds+excluded.seconds)""",
                 (day, seconds))
+        return jsonify(ok=True)
+
+    @app.post("/api/watch-video")
+    def record_watched_video():
+        data = local_change()
+        day, video_id = data.get("day"), data.get("video_id")
+        try:
+            parsed = datetime.strptime(day, "%Y-%m-%d")
+        except (TypeError, ValueError):
+            raise ValueError("invalid_watch_time")
+        if (parsed.strftime("%Y-%m-%d") != day or not isinstance(video_id, str)
+                or not collector.VIDEO_ID.fullmatch(video_id)):
+            raise ValueError("invalid_watch_time")
+        with archive.db() as db:
+            archive.ready_video(db, video_id)
+            db.execute("INSERT OR IGNORE INTO watch_video_day(day,video_id) VALUES (?,?)", (day, video_id))
         return jsonify(ok=True)
 
     @app.put("/api/settings")

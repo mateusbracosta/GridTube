@@ -387,9 +387,11 @@ a.accent:hover{background:#ad1627;border-color:#ad1627}
   .cinema .nav-head{justify-content:center;margin-inline:0;font-size:0}
   .cinema .nav-add button{padding-inline:0}
 }
-.watch-controls{position:absolute;inset:8px 12px 47px;z-index:1;margin:0;min-height:0;display:flex;align-items:flex-end;justify-content:flex-end;pointer-events:none}
+.watch-controls{position:absolute;inset:auto 78px 0 12px;height:32px;z-index:2;margin:0;min-height:0;display:flex;align-items:flex-end;justify-content:flex-end;pointer-events:none}
 .track-settings{position:static;pointer-events:auto}
-.track-settings>summary{background:#10101099;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:white;border-color:#ffffff35}
+.track-settings>summary{width:32px;height:32px;transform:translateY(8px);border:0;border-radius:4px;background:transparent;color:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+.track-settings>summary svg{width:18px;height:18px}
+.track-settings>summary:hover,.track-settings[open]>summary{background:#ffffff24;color:#fff}
 .track-settings-panel{top:auto;bottom:calc(32px + 7px);width:min(390px,100%);max-height:calc(100% - 39px);pointer-events:auto}
 .watch-frame:fullscreen{height:100%;max-height:none;aspect-ratio:auto;border:0;border-radius:0}
 

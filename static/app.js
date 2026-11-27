@@ -2,10 +2,13 @@ const translations = {
   library: ["Biblioteca","Library"],
   statistics: ["Estatísticas","Statistics"],
   watchTime: ["Tempo de exibição","Watch time"],
+  videosWatched: ["Vídeos assistidos","Videos watched"],
   today: ["HOJE","TODAY"],
   thisWeek: ["ESTA SEMANA","THIS WEEK"],
   thisMonth: ["ESTE MÊS","THIS MONTH"],
   allTime: ["TODO O PERÍODO","ALL TIME"],
+  videoSingular: ["vídeo","video"],
+  videoPlural: ["vídeos","videos"],
   resume: ["Continuar assistindo","Continue watching"],
   inbox: ["Avulsos","Unfiled"],
   downloads: ["Downloads","Downloads"],
@@ -262,7 +265,7 @@ const translations = {
   catalogFilter: ["Tipo de vídeo","Video type"],
   watchAudio: ["Áudio / dublagem","Audio / dubbing"],
   watchSubtitles: ["Legenda em exibição","Subtitle track"],
-  originalSaved: ["Áudio do arquivo","Audio in saved video"],
+  originalSaved: ["Original","Original"],
   loadTracks: ["Buscar mais idiomas","Find more languages"],
   downloadingTracks: ["Consultando idiomas disponíveis…","Checking available languages…"],
   additionalAudio: ["Baixar áudio","Download audio"],
@@ -778,6 +781,10 @@ function formatWatchTime(seconds) {
   const hours=Math.floor(minutes/60), remainder=minutes%60;
   return hours ? `${hours} ${locale==="en"?"hr":"h"} ${remainder} min` : `${minutes} min`;
 }
+function formatVideoCount(count) {
+  const value=Math.max(0,Number(count)||0);
+  return `${new Intl.NumberFormat(locale).format(value)} ${t(value===1?"videoSingular":"videoPlural")}`;
+}
 async function loadStatistics(id) {
   const today=new Date(), week=new Date(today), month=new Date(today);
   week.setDate(today.getDate()-((today.getDay()+6)%7));
@@ -787,10 +794,15 @@ async function loadStatistics(id) {
     const values=await api(`/statistics?${params}`);
     if(id!==lastRequest || scope!=="stats") return;
     prior=JSON.stringify(["stats",values,locale]); displayed=[];
+    const periods=[["today",values.today,values.videos_today],["thisWeek",values.week,values.videos_week],
+      ["thisMonth",values.month,values.videos_month],["allTime",values.all_time,values.videos_all_time]];
     get("library").innerHTML=`<div class="page-head"><h1>${t("statistics")}</h1></div>
       <section class="watch-statistics" aria-label="${t("watchTime")}"><h2>${t("watchTime")}</h2>
       <div class="watch-stat-grid">${[["today",values.today],["thisWeek",values.week],["thisMonth",values.month],["allTime",values.all_time]].map(([label,value])=>
-        `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(value)}</strong></article>`).join("")}</div></section>`;
+        `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(value)}</strong></article>`).join("")}</div></section>
+      <section class="watch-statistics watch-video-statistics" aria-label="${t("videosWatched")}"><h2>${t("videosWatched")}</h2>
+      <div class="watch-stat-grid">${periods.map(([label,,count])=>`<article class="watch-stat-card"><span>${t(label)}</span>
+        <strong>${formatVideoCount(count)}</strong></article>`).join("")}</div></section>`;
   } catch(error) {
     if(id===lastRequest) get("library").textContent=t(error.message);
   }
@@ -1559,11 +1571,21 @@ function watch(item, initialJobs=[], autoplay=false) {
     fetch(`/api/videos/${item.id}/progress`,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({position}),keepalive}).catch(()=>{});
   };
-  let watchAnchor=null, watchMillis=0;
+  let watchAnchor=null, watchMillis=0, watchSessionMillis=0, watchViewRecorded=false, watchViewPending=false;
+  const recordWatchedVideo = keepalive => {
+    if (watchViewRecorded || watchViewPending) return;
+    watchViewPending=true;
+    fetch("/api/watch-video",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({day:localDay(new Date()),video_id:item.id}),keepalive})
+      .then(response=>{if(response.ok)watchViewRecorded=true;}).catch(()=>{}).finally(()=>{watchViewPending=false;});
+  };
   const flushWatchTime = keepalive => {
     if (watchAnchor===null) return;
-    watchMillis+=performance.now()-watchAnchor;
+    const elapsed=performance.now()-watchAnchor;
+    watchMillis+=elapsed;
+    watchSessionMillis+=elapsed;
     watchAnchor=null;
+    if (watchSessionMillis>=30000) recordWatchedVideo(keepalive);
     let seconds=Math.floor(watchMillis/1000);
     const day=localDay(new Date());
     while (seconds>0) {
@@ -1633,7 +1655,7 @@ function watch(item, initialJobs=[], autoplay=false) {
   player.ontimeupdate = ()=>{if(Math.abs(player.currentTime-last)>=10) update(player.currentTime);};
   player.onseeked = ()=>update(player.currentTime);
   player.onpause = ()=>update(player.ended?0:player.currentTime);
-  player.onended = ()=>{flushWatchTime(false);update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
+  player.onended = ()=>{flushWatchTime(false);if(watchSessionMillis>0)recordWatchedVideo(true);update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
 
   async function queue(kind,code,retry=false) {
     const result = await api(endpoint,"POST",{kind,code,retry});
@@ -1698,7 +1720,7 @@ function watch(item, initialJobs=[], autoplay=false) {
       if (audio && !audioTracks[audio]) changeAudio("");
       if (subtitle && !subtitles[subtitle]) subtitle = "";
       saved.innerHTML = `<div class="saved-track">${select("watchAudio",t("watchAudio"),
-        [["",video.audio?languageName(video.audio):t("originalSaved")],
+        [["",t("originalSaved")],
          ...Object.keys(audioTracks).map(tag=>[tag,languageName(tag)])],audio)}${trackTrash("audio",audio,true)}</div>
         <div class="saved-track">${select("watchSubtitles",t("watchSubtitles"),
           [["",t("none")],...Object.keys(subtitles).map(tag=>[tag,languageName(tag)])],subtitle)}${trackTrash("subtitle",subtitle,true)}</div>`;

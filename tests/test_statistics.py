@@ -14,6 +14,11 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         self.client = app.test_client()
         self.archive = app.extensions["archive"]
 
+    def add_ready_video(self, video_id):
+        self.client.post("/api/downloads", json={"url": f"https://youtu.be/{video_id}"})
+        with self.archive.db() as db:
+            db.execute("UPDATE video SET state='ready' WHERE id=?", (video_id,))
+
     def record(self, day, seconds):
         return self.client.post("/api/watch-time", json={"day": day, "seconds": seconds})
 
@@ -25,7 +30,9 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         self.assertEqual(self.record("2026-10-31", 60).status_code, 200)
         response = self.client.get("/api/statistics?today=2026-11-26&week=2026-11-23&month=2026-11-01")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json, {"today": 75, "week": 195, "month": 195, "all_time": 255})
+        self.assertEqual(response.json, {"today": 75, "week": 195, "month": 195, "all_time": 255,
+                                        "videos_today": 0, "videos_week": 0, "videos_month": 0,
+                                        "videos_all_time": 0})
 
     def test_records_are_bounded_and_input_is_validated(self):
         for day, seconds in (("2026-02-30", 10), ("2026-11-26", 0), ("2026-11-26", 61),
@@ -43,6 +50,35 @@ class WatchTimeStatisticsTests(unittest.TestCase):
                       "today=2026-11-26&week=2026-11-27&month=2026-11-01",
                       "today=2026-11-26&week=2026-11-23&month=2026-12-01"):
             self.assertEqual(self.client.get(f"/api/statistics?{query}").status_code, 400)
+
+    def test_watched_video_counts_are_distinct_per_period_and_included_in_backup(self):
+        first, second = "fixture0001", "fixture0002"
+        self.add_ready_video(first)
+        self.add_ready_video(second)
+        for day, video_id in (("2026-11-26", first), ("2026-11-26", first),
+                              ("2026-11-24", first), ("2026-11-20", second)):
+            response = self.client.post("/api/watch-video", json={"day": day, "video_id": video_id})
+            self.assertEqual(response.status_code, 200, response.json)
+        response = self.client.get("/api/statistics?today=2026-11-26&week=2026-11-23&month=2026-11-01")
+        self.assertEqual(response.json["videos_today"], 1)
+        self.assertEqual(response.json["videos_week"], 1)
+        self.assertEqual(response.json["videos_month"], 2)
+        self.assertEqual(response.json["videos_all_time"], 2)
+        with self.client.get("/api/system/backup") as backup:
+            self.assertIn(b'"table": "watch_video_day"', backup.data)
+
+    def test_invalid_video_view_is_rejected(self):
+        self.add_ready_video("fixture0001")
+        self.assertEqual(self.client.post("/api/watch-video", json={
+            "day": "2026-02-30", "video_id": "fixture0001"
+        }).status_code, 400)
+        self.assertEqual(self.client.post("/api/watch-video", json={
+            "day": "2026-11-26", "video_id": "invalid"
+        }).status_code, 400)
+        self.client.post("/api/downloads", json={"url": "https://youtu.be/fixture0002"})
+        self.assertEqual(self.client.post("/api/watch-video", json={
+            "day": "2026-11-26", "video_id": "fixture0002"
+        }).status_code, 404)
 
 
 if __name__ == "__main__":
