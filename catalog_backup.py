@@ -54,6 +54,8 @@ def load_backup(upload, target, schema, validate):
                 row.setdefault("tags", "[]")
             if table == "watch_video_day" and isinstance(row, dict):
                 row.setdefault("completed", 0)
+            if table == "watch_time" and isinstance(row, dict):
+                row.setdefault("normal_seconds", row.get("seconds", 0))
             if table not in columns or not isinstance(row, dict) or set(row) != set(columns[table]):
                 raise ValueError("backup_invalid")
             if validate(table, row):

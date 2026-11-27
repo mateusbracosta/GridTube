@@ -70,7 +70,9 @@ def publication_order(value):
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), prefs TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0 CHECK(seconds BETWEEN 0 AND 86400));
+CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY,
+    seconds INTEGER NOT NULL DEFAULT 0 CHECK(seconds BETWEEN 0 AND 86400),
+    normal_seconds INTEGER NOT NULL DEFAULT 0 CHECK(normal_seconds BETWEEN 0 AND 172800));
 CREATE TABLE IF NOT EXISTS watch_video_day (day TEXT NOT NULL, video_id TEXT NOT NULL,
     completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0,1)), PRIMARY KEY(day,video_id));
 CREATE TABLE IF NOT EXISTS system_event (
@@ -304,6 +306,10 @@ class Archive:
                     if column not in columns:
                         db.execute(f"ALTER TABLE video ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
             db.executescript(SCHEMA)
+            watch_time_columns = {row["name"] for row in db.execute("PRAGMA table_info(watch_time)")}
+            if "normal_seconds" not in watch_time_columns:
+                db.execute("ALTER TABLE watch_time ADD COLUMN normal_seconds INTEGER NOT NULL DEFAULT 0 CHECK(normal_seconds BETWEEN 0 AND 172800)")
+                db.execute("UPDATE watch_time SET normal_seconds=seconds")
             watch_video_columns = {row["name"] for row in db.execute("PRAGMA table_info(watch_video_day)")}
             if "completed" not in watch_video_columns:
                 db.execute("ALTER TABLE watch_video_day ADD COLUMN completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0,1))")
@@ -1922,7 +1928,11 @@ def create_app(data=None, root=None, workers=True):
                 COALESCE(SUM(CASE WHEN day=? THEN seconds ELSE 0 END),0) AS today,
                 COALESCE(SUM(CASE WHEN day>=? THEN seconds ELSE 0 END),0) AS week,
                 COALESCE(SUM(CASE WHEN day>=? THEN seconds ELSE 0 END),0) AS month,
-                COALESCE(SUM(seconds),0) AS all_time FROM watch_time""", dates).fetchone()
+                COALESCE(SUM(seconds),0) AS all_time,
+                COALESCE(SUM(CASE WHEN day=? THEN normal_seconds ELSE 0 END),0) AS normal_today,
+                COALESCE(SUM(CASE WHEN day>=? THEN normal_seconds ELSE 0 END),0) AS normal_week,
+                COALESCE(SUM(CASE WHEN day>=? THEN normal_seconds ELSE 0 END),0) AS normal_month,
+                COALESCE(SUM(normal_seconds),0) AS normal_all_time FROM watch_time""", dates * 2).fetchone()
             videos = db.execute("""SELECT
                 COUNT(DISTINCT CASE WHEN day=? THEN video_id END) AS videos_today,
                 COUNT(DISTINCT CASE WHEN day>=? THEN video_id END) AS videos_week,
@@ -1939,16 +1949,20 @@ def create_app(data=None, root=None, workers=True):
     def record_watch_time():
         data = local_change()
         day, seconds = data.get("day"), data.get("seconds")
+        normal_seconds = data.get("normal_seconds", seconds)
         try:
             parsed = datetime.strptime(day, "%Y-%m-%d")
         except (TypeError, ValueError):
             raise ValueError("invalid_watch_time")
-        if parsed.strftime("%Y-%m-%d") != day or type(seconds) is not int or not 1 <= seconds <= 60:
+        if (parsed.strftime("%Y-%m-%d") != day or type(seconds) is not int or not 0 <= seconds <= 60
+                or type(normal_seconds) is not int or not 0 <= normal_seconds <= 120
+                or (seconds == 0 and normal_seconds == 0)):
             raise ValueError("invalid_watch_time")
         with archive.db() as db:
-            db.execute("""INSERT INTO watch_time(day,seconds) VALUES (?,?)
-                ON CONFLICT(day) DO UPDATE SET seconds=MIN(86400,watch_time.seconds+excluded.seconds)""",
-                (day, seconds))
+            db.execute("""INSERT INTO watch_time(day,seconds,normal_seconds) VALUES (?,?,?)
+                ON CONFLICT(day) DO UPDATE SET seconds=MIN(86400,watch_time.seconds+excluded.seconds),
+                    normal_seconds=MIN(172800,watch_time.normal_seconds+excluded.normal_seconds)""",
+                (day, seconds, normal_seconds))
         return jsonify(ok=True)
 
     @app.post("/api/watch-video")

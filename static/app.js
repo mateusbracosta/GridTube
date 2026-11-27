@@ -2,6 +2,10 @@ const translations = {
   library: ["Biblioteca","Library"],
   statistics: ["Estatísticas","Statistics"],
   watchTime: ["Tempo de exibição","Watch time"],
+  normalSpeedTime: ["Equivalente a 1×","At 1× speed"],
+  timeSaved: ["economizados","saved"],
+  timeExtra: ["a mais","extra"],
+  timeNoDifference: ["Sem diferença de tempo","No time difference"],
   videosWatched: ["Vídeos assistidos","Videos watched"],
   today: ["HOJE","TODAY"],
   thisWeek: ["ESTA SEMANA","THIS WEEK"],
@@ -798,6 +802,17 @@ function formatWatchTime(seconds) {
   const hours=Math.floor(minutes/60), remainder=minutes%60;
   return hours ? `${hours} ${locale==="en"?"hr":"h"} ${remainder} min` : `${minutes} min`;
 }
+function formatWatchTimeDifference(normalSeconds, actualSeconds) {
+  const difference=Math.floor(Number(normalSeconds)||0)-Math.floor(Number(actualSeconds)||0);
+  const formatExact=value=>{
+    const hours=Math.floor(value/3600), minutes=Math.floor(value%3600/60), seconds=value%60;
+    return [hours?`${hours} ${locale==="en"?"hr":"h"}`:"",minutes?`${minutes} min`:"",
+      seconds?`${seconds} ${locale==="en"?"sec":"s"}`:""].filter(Boolean).join(" ");
+  };
+  if(difference>0) return `${formatExact(difference)} ${t("timeSaved")}`;
+  if(difference<0) return `${formatExact(-difference)} ${t("timeExtra")}`;
+  return t("timeNoDifference");
+}
 function formatVideoCount(count) {
   const value=Math.max(0,Number(count)||0);
   return `${new Intl.NumberFormat(locale).format(value)} ${t(value===1?"videoSingular":"videoPlural")}`;
@@ -821,6 +836,11 @@ async function loadStatistics(id) {
       <section class="watch-statistics" aria-label="${t("watchTime")}"><h2>${t("watchTime")}</h2>
       <div class="watch-stat-grid">${[["today",values.today],["thisWeek",values.week],["thisMonth",values.month],["allTime",values.all_time]].map(([label,value])=>
         `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(value)}</strong></article>`).join("")}</div></section>
+      <section class="watch-statistics watch-normal-statistics" aria-label="${t("normalSpeedTime")}"><h2>${t("normalSpeedTime")}</h2>
+      <div class="watch-stat-grid">${[["today",values.normal_today,values.today],["thisWeek",values.normal_week,values.week],
+        ["thisMonth",values.normal_month,values.month],["allTime",values.normal_all_time,values.all_time]].map(([label,normal,actual])=>
+        `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(normal)}</strong>
+        <small class="watch-stat-comparison">${formatWatchTimeDifference(normal,actual)}</small></article>`).join("")}</div></section>
       <section class="watch-statistics watch-video-statistics" aria-label="${t("videosWatched")}"><h2>${t("videosWatched")}</h2>
       <div class="watch-stat-grid">${periods.map(([label,count,completed])=>`<article class="watch-stat-card"><span>${t(label)}</span>
         <strong>${formatVideoCount(count)}</strong><small class="watch-stat-completed">${formatCompletedCount(completed)}</small></article>`).join("")}</div></section>`;
@@ -1638,7 +1658,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     fetch(`/api/videos/${item.id}/progress`,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({position}),keepalive}).catch(()=>{});
   };
-  let watchAnchor=null, watchMillis=0, watchSessionMillis=0, watchViewRecorded=false, watchViewPending=false;
+  let watchAnchor=null, watchMillis=0, watchNormalMillis=0, watchSessionMillis=0, watchRate=player.playbackRate, watchViewRecorded=false, watchViewPending=false;
   let watchCompletionRecorded=false, watchCompletionPending=false;
   const recordWatchedVideo = (completed=false,keepalive=false) => {
     if(completed){if(watchCompletionRecorded||watchCompletionPending)return;watchCompletionPending=true;}
@@ -1653,22 +1673,33 @@ function watch(item, initialJobs=[], autoplay=false) {
     if (watchAnchor===null) return;
     const elapsed=performance.now()-watchAnchor;
     watchMillis+=elapsed;
+    watchNormalMillis+=elapsed*watchRate;
     watchSessionMillis+=elapsed;
     watchAnchor=continuePlayback&&!player.paused&&!player.ended?performance.now():null;
+    if(watchAnchor!==null) watchRate=player.playbackRate;
     if (watchSessionMillis>=30000) recordWatchedVideo(false,keepalive);
     let seconds=Math.floor(watchMillis/1000);
+    let normalSeconds=Math.floor(watchNormalMillis/1000);
     const day=localDay(new Date());
-    while (seconds>0) {
-      const batch=Math.min(60,seconds);
+    while (seconds>0||normalSeconds>0) {
+      const batch=Math.min(60,seconds), normalBatch=Math.min(120,normalSeconds);
+      if(batch===0&&normalBatch===0) break;
       seconds-=batch;
+      normalSeconds-=normalBatch;
       watchMillis-=batch*1000;
+      watchNormalMillis-=normalBatch*1000;
       fetch("/api/watch-time",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({day,seconds:batch}),keepalive}).catch(()=>{});
+        body:JSON.stringify({day,seconds:batch,normal_seconds:normalBatch}),keepalive}).catch(()=>{});
     }
   };
-  const resumeWatchTime = () => { if (watchAnchor===null && !player.paused && !player.ended) watchAnchor=performance.now(); };
+  const resumeWatchTime = () => { if (watchAnchor===null && !player.paused && !player.ended) {watchRate=player.playbackRate;watchAnchor=performance.now();} };
+  const changeWatchRate = () => {
+    if(watchAnchor!==null) flushWatchTime(false,true);
+    else watchRate=player.playbackRate;
+  };
   const pauseWatchTime = () => flushWatchTime(false);
   player.addEventListener("playing",resumeWatchTime);
+  player.addEventListener("ratechange",changeWatchRate);
   for (const event of ["pause","waiting","stalled","seeking","ended"]) player.addEventListener(event,pauseWatchTime);
   player.addEventListener("seeked",resumeWatchTime);
   const positionedTracks = new WeakSet();
@@ -2053,6 +2084,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     player.pause();
     onHide();
     player.removeEventListener("playing",resumeWatchTime);
+    player.removeEventListener("ratechange",changeWatchRate);
     playerFrame.removeEventListener("pointerenter",showPlayerControls);
     playerFrame.removeEventListener("pointermove",showPlayerControls);
     playerFrame.removeEventListener("focusin",showPlayerControls);

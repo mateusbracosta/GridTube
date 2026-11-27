@@ -21,18 +21,23 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         with self.archive.db() as db:
             db.execute("UPDATE video SET state='ready' WHERE id=?", (video_id,))
 
-    def record(self, day, seconds):
-        return self.client.post("/api/watch-time", json={"day": day, "seconds": seconds})
+    def record(self, day, seconds, normal_seconds=None):
+        data = {"day": day, "seconds": seconds}
+        if normal_seconds is not None:
+            data["normal_seconds"] = normal_seconds
+        return self.client.post("/api/watch-time", json=data)
 
     def test_watch_time_accumulates_and_periods_aggregate(self):
-        self.assertEqual(self.record("2026-11-26", 30).status_code, 200)
-        self.assertEqual(self.record("2026-11-26", 45).status_code, 200)
-        self.assertEqual(self.record("2026-11-24", 60).status_code, 200)
-        self.assertEqual(self.record("2026-11-24", 60).status_code, 200)
-        self.assertEqual(self.record("2026-10-31", 60).status_code, 200)
+        self.assertEqual(self.record("2026-11-26", 30, 60).status_code, 200)
+        self.assertEqual(self.record("2026-11-26", 45, 45).status_code, 200)
+        self.assertEqual(self.record("2026-11-24", 60, 30).status_code, 200)
+        self.assertEqual(self.record("2026-11-24", 60, 90).status_code, 200)
+        self.assertEqual(self.record("2026-10-31", 60, 120).status_code, 200)
         response = self.client.get("/api/statistics?today=2026-11-26&week=2026-11-23&month=2026-11-01")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"today": 75, "week": 195, "month": 195, "all_time": 255,
+                                        "normal_today": 105, "normal_week": 225, "normal_month": 225,
+                                        "normal_all_time": 345,
                                         "videos_today": 0, "videos_week": 0, "videos_month": 0,
                                         "videos_all_time": 0, "completed_today": 0, "completed_week": 0,
                                         "completed_month": 0, "completed_all_time": 0})
@@ -41,12 +46,25 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         for day, seconds in (("2026-02-30", 10), ("2026-11-26", 0), ("2026-11-26", 61),
                              ("2026-11-26", True), ("2026-11-26x", 1)):
             self.assertEqual(self.record(day, seconds).status_code, 400)
+        for normal_seconds in (-1, 121, True, 0):
+            self.assertEqual(self.record("2026-11-26", 0, normal_seconds).status_code, 400)
+        self.assertEqual(self.record("2026-11-26", 60, 121).status_code, 400)
         with self.archive.db() as db:
             db.execute("INSERT INTO watch_time(day,seconds) VALUES('2026-11-26',86400)")
         self.record("2026-11-26", 60)
         stats = self.client.get("/api/statistics?today=2026-11-26&week=2026-11-23&month=2026-11-01")
         self.assertEqual(stats.json["today"], 86400)
         self.assertEqual(stats.json["all_time"], 86400)
+
+    def test_existing_watch_time_table_migrates_normal_duration_from_real_duration(self):
+        with self.archive.db() as db:
+            db.execute("INSERT INTO watch_time(day,seconds,normal_seconds) VALUES('2026-11-26',125,250)")
+            db.execute("ALTER TABLE watch_time DROP COLUMN normal_seconds")
+        app = create_app(self.data, self.archive_path, workers=False)
+        with app.extensions["archive"].db() as db:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(watch_time)")}
+            self.assertIn("normal_seconds", columns)
+            self.assertEqual(db.execute("SELECT normal_seconds FROM watch_time WHERE day='2026-11-26'").fetchone()[0], 125)
 
     def test_invalid_or_reversed_periods_are_rejected(self):
         for query in ("today=bad&week=2026-11-23&month=2026-11-01",

@@ -10,6 +10,7 @@ async function run(){
   let browser,socket,server;
   let watchedRequests=0;
   let watchSeconds=0;
+  let normalWatchSeconds=0;
   let watchedVideoRequests=0;
   let completedVideoRequests=0;
   try{
@@ -32,9 +33,10 @@ async function run(){
         if(url==='/favicon.ico')return send('image/x-icon',fs.readFileSync('static/favicon.ico'));
         if(url==='/api/state')return json({channels:[],playlists:[],counts:{ready:1},settings:{}});
         if(url==='/api/statistics')return json({today:watchSeconds,week:watchSeconds,month:watchSeconds,all_time:watchSeconds,
+          normal_today:normalWatchSeconds,normal_week:normalWatchSeconds,normal_month:normalWatchSeconds,normal_all_time:normalWatchSeconds,
           videos_today:watchedVideoRequests?1:0,videos_week:watchedVideoRequests?1:0,videos_month:watchedVideoRequests?1:0,videos_all_time:watchedVideoRequests?1:0,
           completed_today:completedVideoRequests?1:0,completed_week:completedVideoRequests?1:0,completed_month:completedVideoRequests?1:0,completed_all_time:completedVideoRequests?1:0});
-        if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;watchSeconds+=JSON.parse(body).seconds;return json({ok:true});}
+        if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);watchSeconds+=record.seconds;normalWatchSeconds+=record.normal_seconds;return json({ok:true});}
         if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);assert.equal(record.video_id,'fixture0001');watchedVideoRequests++;if(record.completed)completedVideoRequests++;return json({ok:true});}
         if(url==='/api/videos')return json({videos:[video],total:1});
         if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[]});
@@ -157,14 +159,18 @@ async function run(){
     await evaluate('document.querySelector("#player").pause()');
     await until(()=>watchSeconds>0,'Continuous playback time was not recorded on pause');
     const previousWatchSeconds=watchSeconds;
+    const previousNormalSeconds=normalWatchSeconds;
     await evaluate('window.__watchClock=0;Object.defineProperty(performance,"now",{value:()=>window.__watchClock,configurable:true});document.querySelector("#player").currentTime=0;document.querySelector("#player").playbackRate=1;document.querySelector("#player").play()');
     await until(()=>evaluate('!document.querySelector("#player").paused'),'Long watch-time fixture did not start');
     await evaluate('window.__watchClock=390000');
     await delay(10500);
     assert.ok(watchSeconds>=previousWatchSeconds+390,`First periodic flush should record six and a half minutes, got ${watchSeconds-previousWatchSeconds} seconds`);
+    assert.ok(normalWatchSeconds>=previousNormalSeconds+390,'At 1×, normal-speed time should match real playback time');
+    await evaluate('new Promise(resolve=>{const p=document.querySelector("#player");p.addEventListener("ratechange",resolve,{once:true});p.playbackRate=2})');
     await evaluate('window.__watchClock=780000');
     await delay(10500);
     assert.ok(watchSeconds>=previousWatchSeconds+780,`Playback time should keep accruing after a periodic flush, got ${watchSeconds-previousWatchSeconds} seconds`);
+    assert.ok(normalWatchSeconds>=previousNormalSeconds+1170,`At 2×, normal-speed time should grow twice as fast, got ${normalWatchSeconds-previousNormalSeconds} seconds`);
     await evaluate('document.querySelector("#player").pause();document.querySelector("#player").currentTime=document.querySelector("#player").duration-.2;document.querySelector("#player").play()');
     await until(()=>evaluate('document.querySelector("#player").ended'),'Full fixture video did not finish');
     await until(()=>watchedRequests===1,'Finishing playback did not mark the video watched');
@@ -173,13 +179,15 @@ async function run(){
     await evaluate('document.querySelector("[data-action=scope][data-value=stats]").click()');
     await until(()=>evaluate('document.querySelector(".watch-stat-grid")?.children.length===4'),'Statistics page did not render');
     assert.equal(await evaluate('document.querySelectorAll(".watch-video-statistics .watch-stat-card").length'),4);
+    assert.equal(await evaluate('document.querySelectorAll(".watch-normal-statistics .watch-stat-card").length'),4);
+    assert.match(await evaluate('document.querySelector(".watch-normal-statistics .watch-stat-comparison").textContent'),/economizados/);
     assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-card strong").textContent'),'1 vídeo');
     assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-completed").textContent'),'1 completo');
     const watchTimeLabel=await evaluate('document.querySelector(".watch-statistics:not(.watch-video-statistics) .watch-stat-card strong").textContent');
     assert.ok(watchSeconds>0,`Playback time requests should store seconds, got ${watchSeconds}`);
     assert.notEqual(watchTimeLabel,'0 min','Watch time should not appear as zero after recorded playback');
     assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".watch-video-statistics")).marginTop)>=24'),'Videos watched section should have spacing above it');
-    console.log('Chromium verified repeated watch-time flushes, mute-click bubbling, completed-video counts, statistics spacing, playback and settings.');
+    console.log('Chromium verified repeated real-time flushes, speed-weighted 1× totals, savings statistics, mute-click bubbling, completed-video counts, playback and settings.');
   }finally{
     socket?.close();if(browser&&browser.exitCode===null){const done=new Promise(resolve=>browser.once('exit',resolve));browser.kill();await Promise.race([done,delay(2000)]);}
     if(server){server.closeAllConnections();server.close();}

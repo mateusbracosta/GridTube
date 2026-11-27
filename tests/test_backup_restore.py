@@ -25,7 +25,7 @@ class BackupRestoreTests(unittest.TestCase):
         self.playlist = self.client.post("/api/playlists", json={"name": "Saved", "video": self.video_id}).json["id"]
         with self.archive.db() as db:
             db.execute("UPDATE video SET title='Backup video',position=42 WHERE id=?", (self.video_id,))
-            db.execute("INSERT INTO watch_time(day,seconds) VALUES('2026-11-26',1250)")
+            db.execute("INSERT INTO watch_time(day,seconds,normal_seconds) VALUES('2026-11-26',1250,1875)")
             db.execute("INSERT INTO watch_video_day(day,video_id,completed) VALUES('2026-11-26','fixture0001',1)")
         with self.client.get("/api/system/backup") as response:
             self.backup = response.data
@@ -55,6 +55,7 @@ class BackupRestoreTests(unittest.TestCase):
         self.assertEqual((video["id"], video["title"], video["position"]), (self.video_id, "Backup video", 42))
         with restored_app.extensions["archive"].db() as db:
             self.assertEqual(db.execute("SELECT seconds FROM watch_time WHERE day='2026-11-26'").fetchone()[0], 1250)
+            self.assertEqual(db.execute("SELECT normal_seconds FROM watch_time WHERE day='2026-11-26'").fetchone()[0], 1875)
             self.assertEqual(db.execute("SELECT count(*) FROM watch_video_day WHERE day='2026-11-26'").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT completed FROM watch_video_day WHERE day='2026-11-26'").fetchone()[0], 1)
         self.assertFalse(self.archive.pending_maintenance.exists())
@@ -81,15 +82,20 @@ class BackupRestoreTests(unittest.TestCase):
         video = self.client.get("/api/videos?state=jobs").json["videos"][0]
         self.assertEqual(video["position"], 42)
 
-    def test_backup_without_completion_field_remains_restorable(self):
+    def test_legacy_backup_without_statistics_fields_remains_restorable(self):
         records = [json.loads(line) for line in self.backup.splitlines()]
         for record in records:
             if record.get("table") == "watch_video_day":
                 record["row"].pop("completed", None)
+            if record.get("table") == "watch_time":
+                record["row"].pop("normal_seconds", None)
         legacy = b"".join(json.dumps(record).encode() + b"\n" for record in records)
         response = self.client.post("/api/system/backup/preview",
                                     data={"backup": (io.BytesIO(legacy), "legacy.jsonl")})
         self.assertEqual(response.status_code, 200, response.json)
+        token = response.json["token"]
+        with sqlite3.connect(self.archive.backup_candidate(token)) as db:
+            self.assertEqual(db.execute("SELECT normal_seconds FROM watch_time WHERE day='2026-11-26'").fetchone()[0], 1250)
 
     def test_unrelated_restore_token_is_never_reported_as_success(self):
         token = self.prepare_restore()
