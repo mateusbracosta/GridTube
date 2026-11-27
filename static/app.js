@@ -1,5 +1,11 @@
 const translations = {
   library: ["Biblioteca","Library"],
+  statistics: ["Estatísticas","Statistics"],
+  watchTime: ["Tempo de exibição","Watch time"],
+  today: ["HOJE","TODAY"],
+  thisWeek: ["ESTA SEMANA","THIS WEEK"],
+  thisMonth: ["ESTE MÊS","THIS MONTH"],
+  allTime: ["TODO O PERÍODO","ALL TIME"],
   resume: ["Continuar assistindo","Continue watching"],
   inbox: ["Avulsos","Unfiled"],
   downloads: ["Downloads","Downloads"],
@@ -254,7 +260,7 @@ const translations = {
   refreshProfile: ["Atualizar perfil","Refresh profile"],
   channelDescription: ["Descrição do canal","Channel description"],
   catalogFilter: ["Tipo de vídeo","Video type"],
-  watchAudio: ["Faixa de áudio","Audio track"],
+  watchAudio: ["Áudio / dublagem","Audio / dubbing"],
   watchSubtitles: ["Legenda em exibição","Subtitle track"],
   originalSaved: ["Áudio do arquivo","Audio in saved video"],
   loadTracks: ["Buscar mais idiomas","Find more languages"],
@@ -290,7 +296,10 @@ const translations = {
   videoOptionsNote: ["Estas escolhas valem somente para este download.","These choices apply only to this download."],
   useChannel: ["Usar padrão do canal","Use channel default"],
   editRetry: ["Editar opções e tentar novamente","Edit options and retry"],
-  playerSettings: ["Áudio e legendas","Audio and subtitles"],
+  playerSettings: ["Configurações do player","Player settings"],
+  playbackSpeed: ["Velocidade da reprodução","Playback speed"],
+  normalSpeed: ["Normal","Normal"],
+  playerShortcuts: ["Atalhos: Espaço/K reproduzir ou pausar · ←/→ 5 s · J/L 10 s · Shift+&lt; / Shift+&gt; velocidade · R normal · M mudo · F tela cheia · T cinema · C legendas.","Shortcuts: Space/K play or pause · ←/→ 5 sec · J/L 10 sec · Shift+&lt; / Shift+&gt; speed · R normal speed · M mute · F fullscreen · T theater · C captions."],
   sourceConflict: ["Idioma no arquivo","Language in file"],
   sourceReported: ["YouTube informa","YouTube reports"],
   languageReported: ["Idioma informado pelo YouTube.","Language reported by YouTube."],
@@ -347,6 +356,8 @@ const translations = {
   oldest: ["Mais antigos primeiro","Oldest first"],
   invalid_sort: ["Ordem inválida.","Invalid sort order."],
   invalid_filter: ["Filtro inválido.","Invalid filter."],
+  invalid_statistics_period: ["Período de estatísticas inválido.","Invalid statistics period."],
+  invalid_watch_time: ["Registro de reprodução inválido.","Invalid playback record."],
   interface: ["Interface","Interface"],
   hideShorts: ["Nunca exibir Shorts","Never show Shorts"],
   hideLives: ["Nunca exibir lives","Never show live streams"],
@@ -374,6 +385,7 @@ const paths = {
   play:'<path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/>',
   library:'<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
+  chart:'<path d="M4 19V5m0 14h17M8 15v-4m5 4V7m5 8v-6"/>',
   inbox:'<path d="M3 13h5l2 3h4l2-3h5M3 13l3-7h12l3 7v6H3z"/>',
   download:'<path d="M12 3v13m-4-4 4 4 4-4M4 16v4h16v-4"/>',
   folder:'<path d="M3 6h7l2 2h9v11H3z"/>', list:'<path d="M4 6h16M4 12h16M4 18h10"/>',
@@ -629,7 +641,7 @@ function published(raw) {
 function nav() {
   const item = (key,title,glyph) => btn("scope",title,glyph,!watchPath()&&scope===key?"active":"",key);
   const pending = (state.counts.queued||0)+(state.counts.running||0)+(state.counts.cancelling||0);
-  const html = `<div class="nav">${item("",t("library"),"library")}${item("ignored",t("ignored"),"eyeOff")}${item("watched",t("watched"),"eye")}${item("inbox",t("inbox"),"inbox")}
+  const html = `<div class="nav">${item("",t("library"),"library")}${item("stats",t("statistics"),"chart")}${item("ignored",t("ignored"),"eyeOff")}${item("watched",t("watched"),"eye")}${item("inbox",t("inbox"),"inbox")}
     ${item("downloads",t("downloads")+(pending?` · ${pending}`:""),"download")}${state.counts.removed||scope==="removed"?item("removed",t("removed"),"inbox"):""}</div>
     <div class="nav-head">${t("channels")}${btn("localChannel",t("localChannel"),"plus","flat icon-only")}</div>
     <div class="nav">${state.channels.map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
@@ -677,6 +689,8 @@ function applyVisibility(query) {
 async function loadLibrary() {
   if (watchPath()) return;
   const id = ++lastRequest;
+  get("search").hidden = scope==="stats";
+  if (scope==="stats") return loadStatistics(id);
   const query = new URLSearchParams({summary:"1",scope,q:search,page,state:({downloads:"jobs",removed:"removed",continue:"ready",watched:"ready",ignored:"ready"})[scope]||"library"});
   const hasTabs = !["downloads","removed","continue"].includes(scope);
   if (!visibleKinds().includes(contentKind)) contentKind="videos";
@@ -754,6 +768,31 @@ async function loadLibrary() {
     } else pendingLocalizedProfile=null;
   } catch (error) {
     if (id===lastRequest) { prior=""; get("library").textContent=t(error.message); }
+  }
+}
+function localDay(date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+}
+function formatWatchTime(seconds) {
+  const minutes=Math.floor(Math.max(0,Number(seconds)||0)/60);
+  const hours=Math.floor(minutes/60), remainder=minutes%60;
+  return hours ? `${hours} ${locale==="en"?"hr":"h"} ${remainder} min` : `${minutes} min`;
+}
+async function loadStatistics(id) {
+  const today=new Date(), week=new Date(today), month=new Date(today);
+  week.setDate(today.getDate()-((today.getDay()+6)%7));
+  month.setDate(1);
+  const params=new URLSearchParams({today:localDay(today),week:localDay(week),month:localDay(month)});
+  try {
+    const values=await api(`/statistics?${params}`);
+    if(id!==lastRequest || scope!=="stats") return;
+    prior=JSON.stringify(["stats",values,locale]); displayed=[];
+    get("library").innerHTML=`<div class="page-head"><h1>${t("statistics")}</h1></div>
+      <section class="watch-statistics" aria-label="${t("watchTime")}"><h2>${t("watchTime")}</h2>
+      <div class="watch-stat-grid">${[["today",values.today],["thisWeek",values.week],["thisMonth",values.month],["allTime",values.all_time]].map(([label,value])=>
+        `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(value)}</strong></article>`).join("")}</div></section>`;
+  } catch(error) {
+    if(id===lastRequest) get("library").textContent=t(error.message);
   }
 }
 function selectionCheckbox(v) {
@@ -1416,6 +1455,11 @@ function languageName(code) {
 
 function watch(item, initialJobs=[], autoplay=false) {
   watchVideo = item;
+  const playbackRates = [0.25,0.5,0.75,1,1.25,1.5,1.75,2];
+  const storedRate = Number(localStorage.getItem("gridtube.playbackRate"));
+  let playbackRate = playbackRates.includes(storedRate) ? storedRate : 1;
+  const playbackRateLabel = rate => rate===1 ? `${t("normalSpeed")} (1×)`
+    : `${new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(rate)}×`;
   if (item.is_new) api(`/videos/${item.id}/opened`,"POST",{}).catch(error=>flash(t(error.message)));
   const chapters = (item.chapters||[]).map(c=>btn("seek",`${duration(c.start_time)||"0:00"} · ${c.title}`,"","",Number(c.start_time))).join(" ");
   const theater = (localStorage.getItem("gridtube.theater") ?? localStorage.getItem("untube.theater")) === "true";
@@ -1433,6 +1477,14 @@ function watch(item, initialJobs=[], autoplay=false) {
             </summary>
             <section class="track-settings-panel" aria-label="${t("playerSettings")}">
               <h2>${t("playerSettings")}</h2>
+              <details class="playback-speed-menu" id="playback-speed-menu">
+                <summary><span>${t("playbackSpeed")}</span><span class="playback-speed-value" id="playback-speed-value">${playbackRateLabel(playbackRate)} <span aria-hidden="true">›</span></span></summary>
+                <div class="playback-speed-options" role="group" aria-label="${t("playbackSpeed")}">${playbackRates.map(rate=>
+                  `<button type="button" data-playback-rate="${rate}" aria-pressed="${rate===playbackRate}">${playbackRateLabel(rate)}</button>`).join("")}</div>
+              </details>
+              <button class="player-setting-row" type="button" id="theater-mode" aria-pressed="${theater}">
+                <span>${icon("theater")} ${t("theater")}</span><span class="theater-switch" aria-hidden="true"></span></button>
+              <p class="player-shortcuts note">${t("playerShortcuts")}</p>
               <div class="cols" id="saved-tracks"></div>
               <p id="audio-provenance" class="note" hidden></p>
               <p id="audio-fallback" class="note" hidden>${t("audioFallback")}</p>
@@ -1450,7 +1502,6 @@ function watch(item, initialJobs=[], autoplay=false) {
           <h1 id="watch-title">${esc(item.title)}</h1>
           <div class="watch-bar">
             <div id="watch-channel" class="watch-channel"></div>
-            <button class="watch-pill" type="button" id="theater-mode" aria-pressed="${theater}">${icon("theater")} ${t("theater")}</button>
             ${btn("organize",t("organize"),"more","watch-pill",item.id)}
           </div>
           <div class="watch-info">
@@ -1471,11 +1522,32 @@ function watch(item, initialJobs=[], autoplay=false) {
   const saved = get("saved-tracks");
   const settingsMenu = get("track-settings");
   const settingsButton = settingsMenu.querySelector("summary");
+  const speedMenu = get("playback-speed-menu");
+  const speedValue = get("playback-speed-value");
   const description = get("watch-description");
   let video = item, jobs = initialJobs, offered = null;
   let audio = "", subtitle = "", signature = "", trackSignature = "", availableSignature = "";
   let last = item.position || 0, requestedTime = last, resume = autoplay, initialized = false;
   let polling = false, closed = false, loadingNext = false, lastPoll = performance.now();
+
+  function setPlaybackRate(rate,announce=false) {
+    if (!playbackRates.includes(rate)) return;
+    playbackRate = rate;
+    player.playbackRate = rate;
+    localStorage.setItem("gridtube.playbackRate",String(rate));
+    speedValue.firstChild.textContent = `${playbackRateLabel(rate)} `;
+    for (const button of speedMenu.querySelectorAll("[data-playback-rate]"))
+      button.setAttribute("aria-pressed",String(Number(button.dataset.playbackRate)===rate));
+    if (announce) flash(`${t("playbackSpeed")}: ${playbackRateLabel(rate)}`);
+  }
+  player.playbackRate = playbackRate;
+  speedMenu.onclick = event=>{
+    const button=event.target.closest("[data-playback-rate]");
+    if (!button) return;
+    setPlaybackRate(Number(button.dataset.playbackRate));
+    speedMenu.open=false;
+    speedMenu.querySelector("summary").focus();
+  };
 
   const active = () => !closed && get("player") === player;
   const videoUrl = () => audio
@@ -1487,6 +1559,26 @@ function watch(item, initialJobs=[], autoplay=false) {
     fetch(`/api/videos/${item.id}/progress`,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({position}),keepalive}).catch(()=>{});
   };
+  let watchAnchor=null, watchMillis=0;
+  const flushWatchTime = keepalive => {
+    if (watchAnchor===null) return;
+    watchMillis+=performance.now()-watchAnchor;
+    watchAnchor=null;
+    let seconds=Math.floor(watchMillis/1000);
+    const day=localDay(new Date());
+    while (seconds>0) {
+      const batch=Math.min(60,seconds);
+      seconds-=batch;
+      watchMillis-=batch*1000;
+      fetch("/api/watch-time",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({day,seconds:batch}),keepalive}).catch(()=>{});
+    }
+  };
+  const resumeWatchTime = () => { if (watchAnchor===null && !player.paused && !player.ended) watchAnchor=performance.now(); };
+  const pauseWatchTime = () => flushWatchTime(false);
+  player.addEventListener("playing",resumeWatchTime);
+  for (const event of ["pause","waiting","stalled","seeking","ended"]) player.addEventListener(event,pauseWatchTime);
+  player.addEventListener("seeked",resumeWatchTime);
   const positionedTracks = new WeakSet();
   const positionSubtitles = node => {
     const track = node.track;
@@ -1521,6 +1613,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     player.load();
   };
   player.onloadedmetadata = () => {
+    player.playbackRate = playbackRate;
     if (requestedTime>0 && requestedTime<player.duration) player.currentTime=requestedTime;
     initialized = true;
     setSubtitle();
@@ -1540,7 +1633,7 @@ function watch(item, initialJobs=[], autoplay=false) {
   player.ontimeupdate = ()=>{if(Math.abs(player.currentTime-last)>=10) update(player.currentTime);};
   player.onseeked = ()=>update(player.currentTime);
   player.onpause = ()=>update(player.ended?0:player.currentTime);
-  player.onended = ()=>{update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
+  player.onended = ()=>{flushWatchTime(false);update(0);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
 
   async function queue(kind,code,retry=false) {
     const result = await api(endpoint,"POST",{kind,code,retry});
@@ -1735,10 +1828,19 @@ function watch(item, initialJobs=[], autoplay=false) {
   };
 
   function closeSettings(event) {
-    if (settingsMenu.open && !settingsMenu.contains(event.target)) settingsMenu.open = false;
+    if (settingsMenu.open && !settingsMenu.contains(event.target)) {
+      speedMenu.open=false;
+      settingsMenu.open = false;
+    }
   }
   document.addEventListener("click",closeSettings);
   function activateShortcut(event) {
+    if (event.key==="Escape" && speedMenu.open && !modal.open) {
+      speedMenu.open=false;
+      speedMenu.querySelector("summary").focus();
+      event.preventDefault();
+      return;
+    }
     if (event.key==="Escape" && settingsMenu.open && !modal.open) {
       settingsMenu.open=false;
       settingsButton.focus();
@@ -1749,7 +1851,14 @@ function watch(item, initialJobs=[], autoplay=false) {
         (event.target instanceof Element && event.target.closest("input, textarea, select, button, summary, a, [contenteditable]"))) return;
     const key = event.key.toLowerCase();
     const limits = {arrowleft:-5,arrowright:5,j:-10,l:10};
-    if (key===" " || key==="k") {
+    const rateIndex = playbackRates.indexOf(playbackRate);
+    if (event.shiftKey && key==="<") {
+      setPlaybackRate(playbackRates[Math.max(0,rateIndex-1)],true);
+    } else if (event.shiftKey && key===">") {
+      setPlaybackRate(playbackRates[Math.min(playbackRates.length-1,rateIndex+1)],true);
+    } else if (key==="r") {
+      setPlaybackRate(1,true);
+    } else if (key===" " || key==="k") {
       if (player.paused) player.play().catch(()=>{});
       else player.pause();
     } else if (key in limits && Number.isFinite(player.duration)) {
@@ -1778,13 +1887,19 @@ function watch(item, initialJobs=[], autoplay=false) {
     const pending = jobs.some(job=>job.state==="queued" || job.state==="running");
     if (!document.hidden && (pending || settingsMenu.open || performance.now()-lastPoll>=15000)) poll();
   },2500);
-  const onHide = ()=>update(player.ended?0:player.currentTime,true);
+  const watchTimer=setInterval(()=>flushWatchTime(false),10000);
+  const onHide = ()=>{flushWatchTime(true);update(player.ended?0:player.currentTime,true);};
   window.addEventListener("pagehide",onHide);
   watchCleanup = ()=>{
     closed = true;
     clearInterval(timer);
+    clearInterval(watchTimer);
+    flushWatchTime(true);
     player.pause();
     onHide();
+    player.removeEventListener("playing",resumeWatchTime);
+    for (const event of ["pause","waiting","stalled","seeking","ended"]) player.removeEventListener(event,pauseWatchTime);
+    player.removeEventListener("seeked",resumeWatchTime);
     window.removeEventListener("pagehide",onHide);
     window.removeEventListener("keydown",activateShortcut);
     document.removeEventListener("click",closeSettings);

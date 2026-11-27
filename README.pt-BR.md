@@ -81,6 +81,8 @@ O Compose recria o container quando a configuração ou a imagem muda. A bibliot
 - **Preferências globais** são o padrão. Em cada canal, escolha modo de download, limite de resolução, políticas de Shorts/Lives, áudio e legendas. As políticas valem para todas as novas capturas, inclusive seleção manual e links. Ao ativar acompanhamento, a primeira consulta registra a referência sem enfileirar o histórico. O acompanhamento consulta até 30 itens recentes de cada aba por ciclo, a cada 15 minutos.
 - **Baixar por link** pode guardar em um canal ou em **Avulsos**. Em **Opções para este vídeo**, escolha modo de download, limite de resolução, áudio e legendas. Os campos deixados em **Usar padrão** herdam as preferências do canal ou os padrões globais. Em **Downloads**, use **Editar opções e tentar novamente** para ajustar uma tentativa que falhou. **Tentar novamente** reutiliza as escolhas individuais já feitas. Abra o menu de organização de um vídeo para mover a pasta para outro canal, criar um canal local e já mover o vídeo, ou criar/adicionar a uma playlist. Uma playlist aponta para o vídeo da biblioteca, com uma única cópia física.
 - **PT-BR / EN** alterna o idioma da interface naquele navegador. O player local oferece legendas, capítulos quando disponíveis e retomada de posição.
+- No player, o painel translúcido de configurações reúne áudio/dublagem, legendas, velocidade e modo cinema. A velocidade vai de 0,25× a 2× e fica salva neste navegador. Atalhos: Espaço/K (reproduzir/pausar), setas (5 s), J/L (10 s), Shift+< / Shift+> (velocidade), R (1×), M (mudo), F (tela cheia), T (cinema) e C (legendas). Use o mesmo painel para escolher faixas salvas ou buscar outras faixas enquanto estiver online.
+- **Estatísticas** na barra lateral mostra o tempo assistido hoje, nesta semana, neste mês e no total. A contagem começa após a instalação deste recurso, mede o tempo real de reprodução independentemente da velocidade e é incluída no backup do catálogo.
 
 Em canais locais, escolha **Ícone e cor** ao criar ou editar. Nas playlists criadas no app, use **Personalizar** no cabeçalho para mudar nome, etiquetas, descrição, ícone e cor. As etiquetas filtram os vídeos da biblioteca; a descrição aparece abaixo do título da playlist. O nome também atualiza a pasta e o manifesto exportado da playlist, sem mover as pastas dos vídeos. As escolhas aparecem na barra lateral e nos cabeçalhos e são incluídas no backup do catálogo.
 
@@ -112,11 +114,11 @@ Cada vídeo abre em uma página com endereço próprio, player, canal, data, des
 
 Use **Abrir no YouTube** na página do vídeo ou no menu de três pontos do cartão para consultar a publicação na origem.
 
-Com foco fora dos campos e botões, **K** ou **Espaço** pausa e retoma. **←/→** voltam ou avançam 5 segundos, e **J/L**, 10 segundos. **M** alterna som, **F** alterna tela cheia, **C** alterna legenda e **T** alterna modo cinema.
+Na engrenagem sobre o vídeo, escolha a **Velocidade da reprodução** (0,25× a 2×), alterne o **Modo cinema**, selecione a faixa de áudio/dublagem e a legenda ou busque outras faixas. A velocidade fica salva neste navegador. Com foco fora dos campos e botões, **K** ou **Espaço** pausa e retoma; **←/→** voltam ou avançam 5 segundos, **J/L** 10 segundos, **Shift+< / Shift+>** diminuem ou aumentam a velocidade e **R** volta a 1×. **M** alterna som, **F** alterna tela cheia e **C** alterna legenda.
 
 ## Áudio, dublagem e legendas
 
-Na engrenagem **Áudio e legendas**, dentro do vídeo, use **Buscar mais idiomas** para ver as faixas disponíveis na origem e baixar áudios ou legendas adicionais. Depois de salvas, **Faixa de áudio** e **Legenda em exibição** alternam entre as opções locais. Se uma legenda falhar, o vídeo permanece disponível e a faixa pode ser tentada novamente. A dublagem depende das faixas que o YouTube oferece.
+Na engrenagem **Configurações do player**, dentro do vídeo, use **Buscar mais idiomas** para ver as faixas disponíveis na origem e baixar áudios ou legendas adicionais. Depois de salvas, **Áudio / dublagem** e **Legenda em exibição** alternam entre as opções locais. Se uma legenda falhar, o vídeo permanece disponível e a faixa pode ser tentada novamente. A dublagem depende das faixas que o YouTube oferece.
 
 A lixeira ao lado de uma faixa adicional selecionada apaga seu arquivo do HD. Ao lado de uma tentativa com erro, a lixeira limpa a tentativa. O áudio que faz parte do arquivo de vídeo continua disponível.
 
@@ -169,7 +171,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.21
+docker save -o gridtube-image.tar gridtube:0.7.27
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~

@@ -25,6 +25,7 @@ class BackupRestoreTests(unittest.TestCase):
         self.playlist = self.client.post("/api/playlists", json={"name": "Saved", "video": self.video_id}).json["id"]
         with self.archive.db() as db:
             db.execute("UPDATE video SET title='Backup video',position=42 WHERE id=?", (self.video_id,))
+            db.execute("INSERT INTO watch_time(day,seconds) VALUES('2026-11-26',1250)")
         with self.client.get("/api/system/backup") as response:
             self.backup = response.data
 
@@ -46,10 +47,13 @@ class BackupRestoreTests(unittest.TestCase):
 
     def test_restore_is_verified_after_restart(self):
         token = self.prepare_restore()
-        restored = self.open_app().test_client()
+        restored_app = self.open_app()
+        restored = restored_app.test_client()
         self.assertEqual(restored.get(f"/api/system/backup/status/{token}").json["status"], "verified")
         video = restored.get(f"/api/videos?state=jobs&scope=playlist:{self.playlist}").json["videos"][0]
         self.assertEqual((video["id"], video["title"], video["position"]), (self.video_id, "Backup video", 42))
+        with restored_app.extensions["archive"].db() as db:
+            self.assertEqual(db.execute("SELECT seconds FROM watch_time WHERE day='2026-11-26'").fetchone()[0], 1250)
         self.assertFalse(self.archive.pending_maintenance.exists())
 
     def test_a_mismatched_copy_rolls_back_and_reports_failure(self):

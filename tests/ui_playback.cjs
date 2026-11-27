@@ -9,6 +9,7 @@ async function run(){
   const image=process.env.GRIDTUBE_TEST_IMAGE||/image:\s*(\S+)/.exec(fs.readFileSync('compose.yaml','utf8'))[1];
   let browser,socket,server;
   let watchedRequests=0;
+  let watchSeconds=0;
   try{
     const encoded=spawnSync('docker',['run','--rm','--network','none','-v',`${temp}:/fixture`,image,
       'ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=black:s=160x90:r=5:d=8','-an',
@@ -28,6 +29,8 @@ async function run(){
         if(url==='/static/icon.svg')return send('image/svg+xml',fs.readFileSync('static/icon.svg'));
         if(url==='/favicon.ico')return send('image/x-icon',fs.readFileSync('static/favicon.ico'));
         if(url==='/api/state')return json({channels:[],playlists:[],counts:{ready:1},settings:{}});
+        if(url==='/api/statistics')return json({today:420,week:7380,month:28800,all_time:42180});
+        if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;watchSeconds+=JSON.parse(body).seconds;return json({ok:true});}
         if(url==='/api/videos')return json({videos:[video],total:1});
         if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[]});
         if(url==='/api/videos/fixture0001/progress'){for await(const chunk of req){}return json({ok:true});}
@@ -57,10 +60,27 @@ async function run(){
     await until(()=>evaluate('Boolean(document.querySelector("[data-action=watch]"))'),'Watch action unavailable');
     await evaluate('document.querySelector("[data-action=watch]").click()');
     await until(()=>evaluate('document.querySelector("#player")?.readyState>=1'),'Main media unavailable');
+    await evaluate('document.querySelector("#track-settings > summary").click()');
+    assert.equal(await evaluate('document.querySelector("#playback-speed-menu")?.isConnected&&document.querySelector("#saved-tracks [name=watchAudio]")&&document.querySelector("#saved-tracks [name=watchSubtitles]")&&document.querySelector("#theater-mode")?.closest(".track-settings-panel")===document.querySelector(".track-settings-panel")'),true,'Playback speed, audio, subtitles and theater mode should share the player settings panel');
+    await evaluate('document.querySelector("#playback-speed-menu > summary").click();document.querySelectorAll("[data-playback-rate]")[5].click()');
+    assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1.5);
+    assert.equal(await evaluate('localStorage.getItem("gridtube.playbackRate")'),'1.5');
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"<",shiftKey:true,bubbles:true,cancelable:true}))');
+    assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1.25,'Shift+< should reduce the playback speed');
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:">",shiftKey:true,bubbles:true,cancelable:true}))');
+    assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1.5,'Shift+> should increase the playback speed');
+    await evaluate('document.querySelector("#theater-mode").click()');
+    assert.equal(await evaluate('document.querySelector("#watch-layout").classList.contains("theater")'),true,'Theater mode should be controlled from player settings');
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"t",bubbles:true,cancelable:true}))');
+    await evaluate('document.querySelector("#playback-speed-menu > summary").click();document.querySelectorAll("[data-playback-rate]")[5].click()');
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"r",bubbles:true,cancelable:true}))');
+    assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1,'R should restore normal speed');
+    await evaluate('document.querySelector("#playback-speed-menu > summary").click();document.querySelectorAll("[data-playback-rate]")[5].click()');
     await evaluate('document.querySelector("#player").pause();document.querySelector("#player").currentTime=1');
     await until(()=>evaluate('!document.querySelector("#player").seeking'),'Initial seek incomplete');
     await evaluate('const audio=document.querySelector("[name=watchAudio]");audio.value="en";audio.dispatchEvent(new Event("change",{bubbles:true}))');
     await until(()=>evaluate('document.querySelector("#player").currentSrc.includes("/playback/")&&document.querySelector("#player").readyState>=1'),'Alternate media unavailable');
+    assert.equal(await evaluate('document.querySelector("#player").playbackRate'),1.5,'Changing audio should preserve playback speed');
     await evaluate('document.querySelector("#player").currentTime=5');
     await until(()=>evaluate('!document.querySelector("#player").seeking&&document.querySelector("#player").currentTime>=4.9'),'Alternate seek incomplete');
     await evaluate('document.querySelector("#player").dispatchEvent(new Event("error"))');
@@ -78,9 +98,15 @@ async function run(){
     await until(()=>evaluate('document.querySelector("#player").currentSrc.includes("/media/")&&document.querySelector("#player").readyState>=2&&!document.querySelector("#player").paused'),'Playing fallback did not resume');
     const playing=await evaluate('document.querySelector("#player").currentTime');
     assert.ok(playing>=2.9&&playing<4,`Playing fallback lost position: ${playing}`);
+    await delay(1200);
+    await evaluate('document.querySelector("#player").pause()');
+    await until(()=>watchSeconds>0,'Continuous playback time was not recorded on pause');
     await evaluate('document.querySelector("#player").currentTime=7.5;document.querySelector("#player").play()');
     await until(()=>watchedRequests===1,'Finishing playback did not mark the video watched');
-    console.log('Chromium verified real WebM playback, completion marking as watched and alternate-audio fallback preserving current position and paused/playing state.');
+    await evaluate('document.querySelector("[data-action=scope][data-value=stats]").click()');
+    await until(()=>evaluate('document.querySelector(".watch-stat-grid")?.children.length===4'),'Statistics page did not render');
+    assert.equal(await evaluate('document.querySelector(".watch-stat-card strong").textContent'),'7 min');
+    console.log('Chromium verified real WebM playback, completion marking, audio fallback, player settings and the four watch-time statistics cards.');
   }finally{
     socket?.close();if(browser&&browser.exitCode===null){const done=new Promise(resolve=>browser.once('exit',resolve));browser.kill();await Promise.race([done,delay(2000)]);}
     if(server){server.closeAllConnections();server.close();}

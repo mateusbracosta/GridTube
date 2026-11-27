@@ -49,7 +49,9 @@ Set `GRIDTUBE_PLAYBACK_CACHE_MIB=512` in `.env` if disk space is tight. The defa
 
 1. Choose **Add channel** to browse a channel or **Download link** to save an individual video.
 2. In the download options, choose the quality mode, preferred audio language, and subtitles. A channel can override global defaults, and a link can override either.
-3. Open a saved video from the library. Use the player gear to switch between saved tracks or discover additional tracks while online.
+3. Open a saved video from the library. The translucent player settings panel groups audio/dubbing, subtitles, playback speed and theater mode. Speed ranges from 0.25× to 2× and is remembered in this browser. Shortcuts include Space/K (play/pause), arrows (5 seconds), J/L (10 seconds), Shift+< / Shift+> (speed), R (1×), M (mute), F (fullscreen), T (theater) and C (captions). Use the same panel to switch between saved tracks or discover additional tracks while online.
+
+Choose **Statistics** in the sidebar to see watch time today, this week, this month and all time. Playback time starts accumulating after this feature is installed. It measures real elapsed playback time, regardless of playback speed, and is included in the catalog backup.
 
 The library, channels, Unfiled, playlists, Watched and Ignored have **Videos**, **Shorts** and **Live streams** tabs. Videos is the default. Returning from the player preserves the tab, page and filters. **Newest first / Oldest first** uses the publication date, falling back to capture date; the order is saved in this browser. Tabs filter the display without changing playlist memberships or files.
 
@@ -89,7 +91,7 @@ Use **Cancel** to remove a queued item or interrupt a download and its muxing pr
 
 In the player settings, use the trash button next to a selected extra track to delete its file from disk. The trash button next to a failed attempt clears the attempt. Video cards use the saved YouTube thumbnail when available and keep the watch position for the progress bar and playback resume.
 
-The player centers subtitles at the bottom. **Open on YouTube** is available on the watch page and in the video card's three-dot menu.
+Use the settings gear over the video to select playback speed (0.25× to 2×), toggle Theater mode, choose a saved audio/dubbing track or subtitle, and find more tracks. The speed is saved in this browser. With focus outside form fields and buttons, **K** or **Space** pauses and resumes; **←/→** seek 5 seconds, **J/L** 10 seconds, **Shift+< / Shift+>** decrease or increase speed, and **R** resets it to 1×. **M** toggles mute, **F** fullscreen and **C** captions. The player centers subtitles at the bottom. **Open on YouTube** is available on the watch page and in the video card's three-dot menu.
 
 From **Organize video → Remove video**, choose **Remove from library** to keep the files and restore the entry later from **Removed**, or **Also delete from disk** to erase the saved bundle. Disk deletion requires a writable archive mount.
 

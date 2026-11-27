@@ -5,7 +5,7 @@ from contextlib import closing
 
 FORMAT = {"format": "gridtube-catalog", "version": 1}
 STYLE_TABLES = {"channel_style", "playlist_style"}
-TABLES = ("settings", "channel", "channel_description", "playlist", "channel_style", "playlist_style",
+TABLES = ("settings", "watch_time", "channel", "channel_description", "playlist", "channel_style", "playlist_style",
           "video", "playlist_item", "seen", "track_job")
 CACHE_TABLES = ("playlist_entry", "source_playlist", "entry", "scan", "channel_profile", "system_event")
 LINE_LIMIT = 1024 * 1024

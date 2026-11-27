@@ -8,7 +8,7 @@ Aplicação de preservação de vídeos. A aquisição consulta o YouTube quando
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `app.py` | API Flask no Waitress, SQLite, catálogo, canais, playlists, progresso, fila e entrega HTTP Range |
+| `app.py` | API Flask no Waitress, SQLite, catálogo, canais, playlists, progresso/estatísticas de reprodução, fila e entrega HTTP Range |
 | `collector.py` | Normalização dos links, extração pelo yt-dlp, seleção de formatos, captura, metadados, imagens e FFmpeg |
 | `static/` | Interface PT-BR/EN, biblioteca, catálogo paginado, páginas de canal, player e controles de faixas |
 | `Dockerfile` e `compose.yaml` | Imagem Linux com Python, Node, EJS e FFmpeg, configuração do serviço e dos diretórios persistentes |
@@ -18,6 +18,8 @@ A SPA e a API usam a mesma origem. A instalação local publica `127.0.0.1:3987`
 ## Catálogo, canais e vídeos
 
 Na 0.7.21, os controles de navegação passaram a 28 px com cantos arredondados e ícones de 14 px. Abas, filtros e ordem compartilham uma linha em telas largas; em telas menores, a ordem permanece à direita das abas e os filtros ficam em uma faixa horizontal compacta abaixo. A mudança é somente visual; o backend é idêntico ao da 0.7.20.
+
+Na 0.7.27, o painel do player reúne velocidade (0,25×–2×), atalhos, áudio/dublagem, legendas e modo cinema, com fundo translúcido inspirado no YouTube. A velocidade fica no navegador. A aba Estatísticas soma o tempo efetivo de reprodução por dia, semana local iniciada na segunda-feira, mês local e total; a métrica inicia ao instalar o recurso e entra no backup JSONL do catálogo. A contagem usa relógio real, não a duração de mídia, portanto velocidades aceleradas não inflacionam a métrica.
 
 Desde a 0.7.20, a navegação por Vídeos (padrão), Shorts e Lives aparece também em Avulsos e playlists, além de Biblioteca/canais/Assistidos/Ignorados. Filtros combinados, ordem e preferências de ocultação continuam independentes da associação dos arquivos; exportar uma playlist continua incluindo seus membros de todos os tipos.
 
@@ -51,7 +53,7 @@ O vídeo mantém título, descrição, canal de origem, data original quando dis
 
 ## Página de reprodução
 
-O Flask serve a SPA na raiz e em `/watch/{id}`. A engrenagem sobre o vídeo reúne seleção de áudio e legendas, busca por faixas extras, avisos e tentativas. O frontend usa a API de faixas para iniciar a reprodução e sincroniza posição, título, canal, data e descrição com os metadados locais. Voltar e avançar no navegador preservam a navegação e a seção da biblioteca. A página usa o player nativo do navegador, com controles de idioma do app, atalhos e modo cinema. As sugestões vêm da biblioteca. Quando há vídeos salvos no mesmo canal, eles aparecem primeiro. Em telas estreitas, as sugestões ficam abaixo dos controles e detalhes.
+O Flask serve a SPA na raiz e em `/watch/{id}`. A engrenagem sobre o vídeo abre um painel translúcido com velocidade (0,25× a 2×), modo cinema, seleção de áudio/dublagem e legendas, busca por faixas extras, avisos e tentativas. A velocidade é uma preferência deste navegador e é reaplicada ao trocar a faixa. Os atalhos no player incluem Shift+< e Shift+> para percorrer as velocidades e R para restaurar 1×. O frontend usa a API de faixas para iniciar a reprodução e sincroniza posição, título, canal, data e descrição com os metadados locais. Voltar e avançar no navegador preservam a navegação e a seção da biblioteca. As sugestões vêm da biblioteca. Quando há vídeos salvos no mesmo canal, eles aparecem primeiro. Em telas estreitas, as sugestões ficam abaixo dos controles e detalhes.
 
 ## Captura de mídia e faixas
 
@@ -97,11 +99,11 @@ A exclusão em lote usa `POST /api/videos/delete` com `ids` e `disk`. `PUT /api/
 
 Arquivos de vídeos são removidos pelo mesmo procedimento de exclusão individual. A trava de arquivos protege o lote de movimentações e publicações simultâneas. Exportações e preparação de áudio impedem a exclusão física antes de alterar o lote. Projeções M3U são atualizadas uma vez ao final, inclusive em falha parcial, e a coleção permanece até terminar a exclusão dos vídeos. Manter arquivos preserva os registros em Removidos; excluir o canal remove os vínculos ao canal sem mover os arquivos e permite restaurá-los em Avulsos. Arquivos não reconhecidos nas pastas das coleções são preservados.
 
-Os testes offline usam acervos descartáveis. No shell POSIX, rode `docker run --rm --network none -v "$PWD/tests:/tests:ro" gridtube:0.7.25 python -m unittest discover -s /tests -v`. No PowerShell, substitua `$PWD/tests` por `${PWD}/tests`.
+Os testes offline usam acervos descartáveis. No shell POSIX, rode `docker run --rm --network none -v "$PWD/tests:/tests:ro" gridtube:0.7.27 python -m unittest discover -s /tests -v`. No PowerShell, substitua `$PWD/tests` por `${PWD}/tests`.
 
 Para verificar seleção e exclusão na interface, execute `node tests/ui_collections.cjs` na raiz do projeto com Node.js 22 ou superior e Chromium/Chrome instalado. `GRIDTUBE_CHROME` pode indicar o executável. O roteiro abre um navegador sem janela, usa perfil temporário e dados sintéticos e testa seleção inicialmente oculta, clique direito nativo, menu de três pontos, teclado, limites da janela, seleção entre páginas, Shift + clique, confirmações, espera do cancelamento, criação unificada e layout móvel, sem acessar os dados da instalação.
 
-A suíte cobre publicação e recuperação da fila, cancelamento, remoção de faixas, alterações externas no acervo, exportação, restauração com rollback, personalização de coleções, validação da API e reprodução concorrente à preparação de áudio. Para testar ARM64 em outro host, construa com `docker build --platform linux/arm64 -t gridtube:0.7.25-arm64 .` e use essa plataforma e imagem no comando dos testes. A emulação verifica compatibilidade funcional; medições de desempenho da placa exigem a Orange Pi física.
+A suíte cobre publicação e recuperação da fila, cancelamento, remoção de faixas, alterações externas no acervo, exportação, restauração com rollback, personalização de coleções, validação da API e reprodução concorrente à preparação de áudio. Para testar ARM64 em outro host, construa com `docker build --platform linux/arm64 -t gridtube:0.7.27-arm64 .` e use essa plataforma e imagem no comando dos testes. A emulação verifica compatibilidade funcional; medições de desempenho da placa exigem a Orange Pi física.
 
 `GRIDTUBE_API_KEY` opcional ativa HTTP Basic para todas as rotas exceto `/healthz`. O usuário Basic é `gridtube`; a chave é a senha. Não coloque a chave em HTML ou JavaScript. Use rede confiável/VPN ou HTTPS em proxy reverso.
 

@@ -70,6 +70,7 @@ def publication_order(value):
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), prefs TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY, seconds INTEGER NOT NULL DEFAULT 0 CHECK(seconds BETWEEN 0 AND 86400));
 CREATE TABLE IF NOT EXISTS system_event (
     id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, area TEXT NOT NULL,
     code TEXT NOT NULL, severity TEXT NOT NULL, detail TEXT
@@ -1897,6 +1898,43 @@ def create_app(data=None, root=None, workers=True):
                              LEFT JOIN playlist_style s ON p.id=s.id ORDER BY p.name COLLATE NOCASE""")]
             counts = dict(db.execute("SELECT state,count(*) FROM video GROUP BY state"))
             return jsonify(settings=archive.defaults(db), channels=channels, playlists=playlists, counts=counts)
+
+    @app.get("/api/statistics")
+    def statistics():
+        dates = [request.args.get(key, "") for key in ("today", "week", "month")]
+        for value in dates:
+            try:
+                parsed = datetime.strptime(value, "%Y-%m-%d")
+            except (TypeError, ValueError):
+                raise ValueError("invalid_statistics_period")
+            if parsed.strftime("%Y-%m-%d") != value:
+                raise ValueError("invalid_statistics_period")
+        today, week, month = dates
+        if not month <= week <= today:
+            raise ValueError("invalid_statistics_period")
+        with archive.db() as db:
+            row = db.execute("""SELECT
+                COALESCE(SUM(CASE WHEN day=? THEN seconds ELSE 0 END),0) AS today,
+                COALESCE(SUM(CASE WHEN day>=? THEN seconds ELSE 0 END),0) AS week,
+                COALESCE(SUM(CASE WHEN day>=? THEN seconds ELSE 0 END),0) AS month,
+                COALESCE(SUM(seconds),0) AS all_time FROM watch_time""", dates).fetchone()
+            return jsonify(dict(row))
+
+    @app.post("/api/watch-time")
+    def record_watch_time():
+        data = local_change()
+        day, seconds = data.get("day"), data.get("seconds")
+        try:
+            parsed = datetime.strptime(day, "%Y-%m-%d")
+        except (TypeError, ValueError):
+            raise ValueError("invalid_watch_time")
+        if parsed.strftime("%Y-%m-%d") != day or type(seconds) is not int or not 1 <= seconds <= 60:
+            raise ValueError("invalid_watch_time")
+        with archive.db() as db:
+            db.execute("""INSERT INTO watch_time(day,seconds) VALUES (?,?)
+                ON CONFLICT(day) DO UPDATE SET seconds=MIN(86400,watch_time.seconds+excluded.seconds)""",
+                (day, seconds))
+        return jsonify(ok=True)
 
     @app.put("/api/settings")
     def save_settings():
