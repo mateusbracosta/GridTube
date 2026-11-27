@@ -14,7 +14,7 @@ async function run(){
   let completedVideoRequests=0;
   try{
     const encoded=spawnSync('docker',['run','--rm','--network','none','-v',`${temp}:/fixture`,image,
-      'ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=black:s=160x90:r=5:d=8','-an',
+      'ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=black:s=160x90:r=5:d=40','-an',
       '-c:v','libvpx','-deadline','realtime','/fixture/main.webm'],{encoding:'utf8',windowsHide:true});
     assert.equal(encoded.status,0,encoded.stderr||encoded.error?.message);
     const media=fs.readFileSync(path.join(temp,'main.webm'));
@@ -83,13 +83,18 @@ async function run(){
     await until(()=>evaluate('!document.querySelector("#player").paused'),'Clicking the video surface should start playback');
     await evaluate('document.querySelector("#player").click()');
     await until(()=>evaluate('document.querySelector("#player").paused'),'Clicking the video surface should pause playback');
-    await evaluate('document.querySelector("#player-volume-toggle").click()');
+    await evaluate('document.querySelector("#player").play()');
+    await until(()=>evaluate('!document.querySelector("#player").paused'),'Playback should start before testing mute bubbling');
+    await evaluate('document.querySelector("#player-volume-toggle svg").dispatchEvent(new MouseEvent("click",{bubbles:true,button:0}))');
     assert.equal(await evaluate('document.querySelector("#player").muted'),true,'The volume icon should mute playback');
-    await evaluate('document.querySelector("#player-volume-toggle").click()');
+    assert.equal(await evaluate('document.querySelector("#player").paused'),false,'Clicking the mute icon must not pause playback even after the icon is replaced');
+    await evaluate('document.querySelector("#player-volume-toggle svg").dispatchEvent(new MouseEvent("click",{bubbles:true,button:0}))');
     assert.equal(await evaluate('document.querySelector("#player").muted'),false,'The volume icon should restore sound');
+    assert.equal(await evaluate('document.querySelector("#player").paused'),false,'Unmuting must not pause playback');
     await evaluate('document.querySelector("#theater-toggle").click()');
     assert.equal(await evaluate('document.querySelector("#watch-layout").classList.contains("theater")'),true,'The theater icon should toggle theater mode');
     await evaluate('document.querySelector("#theater-toggle").click()');
+    await evaluate('document.querySelector("#player").pause()');
     await evaluate('document.querySelector("#player-play").click()');
     await until(()=>evaluate('!document.querySelector("#player").paused'),'Playback did not start for the controls visibility check');
     await delay(2400);
@@ -151,10 +156,19 @@ async function run(){
     await delay(1200);
     await evaluate('document.querySelector("#player").pause()');
     await until(()=>watchSeconds>0,'Continuous playback time was not recorded on pause');
-    await evaluate('document.querySelector("#player").currentTime=0;document.querySelector("#player").playbackRate=1;document.querySelector("#player").play()');
+    const previousWatchSeconds=watchSeconds;
+    await evaluate('window.__watchClock=0;Object.defineProperty(performance,"now",{value:()=>window.__watchClock,configurable:true});document.querySelector("#player").currentTime=0;document.querySelector("#player").playbackRate=1;document.querySelector("#player").play()');
+    await until(()=>evaluate('!document.querySelector("#player").paused'),'Long watch-time fixture did not start');
+    await evaluate('window.__watchClock=390000');
+    await delay(10500);
+    assert.ok(watchSeconds>=previousWatchSeconds+390,`First periodic flush should record six and a half minutes, got ${watchSeconds-previousWatchSeconds} seconds`);
+    await evaluate('window.__watchClock=780000');
+    await delay(10500);
+    assert.ok(watchSeconds>=previousWatchSeconds+780,`Playback time should keep accruing after a periodic flush, got ${watchSeconds-previousWatchSeconds} seconds`);
+    await evaluate('document.querySelector("#player").pause();document.querySelector("#player").currentTime=document.querySelector("#player").duration-.2;document.querySelector("#player").play()');
     await until(()=>evaluate('document.querySelector("#player").ended'),'Full fixture video did not finish');
     await until(()=>watchedRequests===1,'Finishing playback did not mark the video watched');
-    await until(()=>watchedVideoRequests===1,'Finishing a short video did not record it as watched');
+    await until(()=>watchedVideoRequests>=2,'Finishing playback did not update the existing watched-video record with completion');
     assert.ok(watchSeconds>=7,`Full playback should record the real played time, got ${watchSeconds} seconds`);
     await evaluate('document.querySelector("[data-action=scope][data-value=stats]").click()');
     await until(()=>evaluate('document.querySelector(".watch-stat-grid")?.children.length===4'),'Statistics page did not render');
@@ -163,9 +177,9 @@ async function run(){
     assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-completed").textContent'),'1 completo');
     const watchTimeLabel=await evaluate('document.querySelector(".watch-statistics:not(.watch-video-statistics) .watch-stat-card strong").textContent');
     assert.ok(watchSeconds>0,`Playback time requests should store seconds, got ${watchSeconds}`);
-    assert.notEqual(watchTimeLabel,'0 min','Sub-minute watch time should show its seconds instead of looking unrecorded');
+    assert.notEqual(watchTimeLabel,'0 min','Watch time should not appear as zero after recorded playback');
     assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".watch-video-statistics")).marginTop)>=24'),'Videos watched section should have spacing above it');
-    console.log('Chromium verified sub-minute watch time, completed-video counts, statistics spacing, close quality badge, playback and settings.');
+    console.log('Chromium verified repeated watch-time flushes, mute-click bubbling, completed-video counts, statistics spacing, playback and settings.');
   }finally{
     socket?.close();if(browser&&browser.exitCode===null){const done=new Promise(resolve=>browser.once('exit',resolve));browser.kill();await Promise.race([done,delay(2000)]);}
     if(server){server.closeAllConnections();server.close();}

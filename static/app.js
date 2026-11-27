@@ -1594,7 +1594,8 @@ function watch(item, initialJobs=[], autoplay=false) {
   const onPlaybackPlaying=showPlayerControls;
   const onPlaybackStopped=pinPlayerControls;
   const onVideoSurfaceClick=event=>{
-    if (event.button!==0 || event.target.closest(".watch-controls")) return;
+    const cameFromControls=event.composedPath().some(node=>node instanceof Element&&node.matches(".watch-controls"));
+    if (event.button!==0 || cameFromControls) return;
     showPlayerControls();
     if (player.ended) player.currentTime=0;
     if (player.paused) player.play().catch(()=>{}); else player.pause();
@@ -1648,12 +1649,12 @@ function watch(item, initialJobs=[], autoplay=false) {
       .then(response=>{if(response.ok){watchViewRecorded=true;if(completed)watchCompletionRecorded=true;}}).catch(()=>{})
       .finally(()=>{if(completed)watchCompletionPending=false;else watchViewPending=false;});
   };
-  const flushWatchTime = keepalive => {
+  const flushWatchTime = (keepalive,continuePlayback=false) => {
     if (watchAnchor===null) return;
     const elapsed=performance.now()-watchAnchor;
     watchMillis+=elapsed;
     watchSessionMillis+=elapsed;
-    watchAnchor=null;
+    watchAnchor=continuePlayback&&!player.paused&&!player.ended?performance.now():null;
     if (watchSessionMillis>=30000) recordWatchedVideo(false,keepalive);
     let seconds=Math.floor(watchMillis/1000);
     const day=localDay(new Date());
@@ -2040,7 +2041,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     const pending = jobs.some(job=>job.state==="queued" || job.state==="running");
     if (!document.hidden && (pending || settingsMenu.open || performance.now()-lastPoll>=15000)) poll();
   },2500);
-  const watchTimer=setInterval(()=>flushWatchTime(false),10000);
+  const watchTimer=setInterval(()=>flushWatchTime(false,true),10000);
   const onHide = ()=>{flushWatchTime(true);update(player.ended?0:player.currentTime,true);};
   window.addEventListener("pagehide",onHide);
   watchCleanup = ()=>{
