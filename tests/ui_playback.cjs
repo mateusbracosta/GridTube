@@ -187,6 +187,12 @@ async function run(){
     await delay(10500);
     assert.ok(watchSeconds>=previousWatchSeconds+780,`Playback time should keep accruing after a periodic flush, got ${watchSeconds-previousWatchSeconds} seconds`);
     assert.ok(normalWatchSeconds>=previousNormalSeconds+1170,`At 2×, normal-speed time should grow twice as fast, got ${normalWatchSeconds-previousNormalSeconds} seconds`);
+    // A network stall can happen while buffered video keeps playing; counting must not stop.
+    await evaluate('new Promise(resolve=>{const p=document.querySelector("#player");p.addEventListener("seeked",resolve,{once:true});p.currentTime=0})');
+    await evaluate('document.querySelector("#player").dispatchEvent(new Event("stalled"))');
+    await evaluate('window.__watchClock=1170000');
+    await delay(10500);
+    assert.ok(watchSeconds>=previousWatchSeconds+1170,`Playback time should keep accruing through a network stall, got ${watchSeconds-previousWatchSeconds} seconds`);
     await evaluate('document.querySelector("#player").pause();document.querySelector("#player").currentTime=document.querySelector("#player").duration-.2;document.querySelector("#player").play()');
     await until(()=>evaluate('document.querySelector("#player").ended'),'Full fixture video did not finish');
     await until(()=>watchedRequests===1,'Finishing playback did not mark the video watched');

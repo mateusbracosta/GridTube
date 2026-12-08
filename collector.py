@@ -216,17 +216,32 @@ def save_video_thumbnail(video_id, directory):
         return None
 
 
+def translation_source_rank(source, video_language):
+    """Prefer translations made from a human-written track in the video's language, then in English."""
+    if not source:
+        return 0
+    if video_language and language_score(source, video_language):
+        return 3
+    return 2 if language_score(source, "en") else 1
+
+
 def track_inventory(info, automatic=True):
     subtitles = {}
+    # YouTube also lists every human-written track translated into each language, keyed "<target>-<source>".
+    written = sorted(info.get("subtitles") or {}, key=len, reverse=True)
     for automated, inventory in ((False, info.get("subtitles")), (True, info.get("automatic_captions") if automatic else {})):
         for code, tracks in (inventory or {}).items():
             base, original = (code[:-5], True) if code.endswith("-orig") else (code, False)
+            source = next((tag for tag in written if base.endswith(f"-{tag}")), None) if automated else None
+            if source:
+                base = base[:-len(source) - 1]
             if not LANGUAGE_TAG.fullmatch(base):
                 continue
             vtt = next((track for track in tracks if track.get("ext") == "vtt" and track.get("url")), None)
             if vtt:
                 translated = bool(parse_qs(urlsplit(vtt["url"]).query).get("tlang"))
-                item = {**vtt, "automatic": automated, "original": original, "translated": translated}
+                item = {**vtt, "automatic": automated, "original": original, "translated": translated,
+                        "source_rank": translation_source_rank(source, info.get("language"))}
                 if base not in subtitles or track_priority(item) > track_priority(subtitles[base]):
                     subtitles[base] = item
     audios = {}
@@ -294,7 +309,8 @@ def choose_track(inventory, kind, code, exact):
 
 
 def track_priority(track, language=0):
-    return (not track.get("automatic"), not track.get("translated"), language, track.get("original", False))
+    return (not track.get("automatic"), not track.get("translated"), language, track.get("original", False),
+            track.get("source_rank", 0))
 
 
 class TrackRateLimited(ValueError):

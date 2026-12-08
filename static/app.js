@@ -339,6 +339,7 @@ const translations = {
   languageReported: ["Idioma informado pelo YouTube.","Language reported by YouTube."],
   subtitleDownload: ["Legenda","Subtitle"],
   trackAttention: ["Faixas com erro","Tracks with errors"],
+  translatedFrom: ["traduzido de","translated from"],
   streams: ["Lives","Live streams"],
   contentTabs: ["Tipo de conteúdo","Content type"],
   newVideo: ["Novo","New"],
@@ -1534,8 +1535,15 @@ async function pollCatalog(session) {
 
 
 function languageName(code) {
-  try { return new Intl.DisplayNames([locale],{type:"language"}).of(code) || code; }
-  catch { return code; }
+  const name = tag => {
+    try { return new Intl.DisplayNames([locale],{type:"language"}).of(tag) || tag; }
+    catch { return tag; }
+  };
+  // Tracks saved before 0.7.40 may carry YouTube's "<target>-<source>" translation codes.
+  const translation = /^(.+?)-([a-z]{2,3}(?:-(?:[A-Z]{2}|\d{3}|Han[st]))?)$/.exec(code);
+  if (!translation) return name(code);
+  const [, target, source] = translation;
+  return target.split("-")[0]===source.split("-")[0] ? name(target) : `${name(target)} (${t("translatedFrom")} ${name(source)})`;
 }
 
 function watch(item, initialJobs=[], autoplay=false) {
@@ -1730,15 +1738,16 @@ function watch(item, initialJobs=[], autoplay=false) {
     fetch(`/api/videos/${item.id}/progress`,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({position}),keepalive}).catch(()=>{});
   };
-  let watchAnchor=null, watchMillis=0, watchNormalMillis=0, watchSessionMillis=0, watchRate=player.playbackRate, watchViewRecorded=false, watchViewPending=false;
-  let watchCompletionRecorded=false, watchCompletionPending=false;
+  let watchAnchor=null, watchMillis=0, watchNormalMillis=0, watchSessionMillis=0, watchRate=player.playbackRate, watchViewDay="", watchViewPending=false;
+  let watchCompletionDay="", watchCompletionPending=false;
   const recordWatchedVideo = (completed=false,keepalive=false) => {
-    if(completed){if(watchCompletionRecorded||watchCompletionPending)return;watchCompletionPending=true;}
-    else if(watchViewRecorded||watchViewPending)return;
+    const day=localDay(new Date());
+    if(completed){if(watchCompletionDay===day||watchCompletionPending)return;watchCompletionPending=true;}
+    else if(watchViewDay===day||watchViewPending)return;
     if(!completed)watchViewPending=true;
     fetch("/api/watch-video",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({day:localDay(new Date()),video_id:item.id,completed}),keepalive})
-      .then(response=>{if(response.ok){watchViewRecorded=true;if(completed)watchCompletionRecorded=true;}}).catch(()=>{})
+      body:JSON.stringify({day,video_id:item.id,completed}),keepalive})
+      .then(response=>{if(response.ok){watchViewDay=day;if(completed)watchCompletionDay=day;}}).catch(()=>{})
       .finally(()=>{if(completed)watchCompletionPending=false;else watchViewPending=false;});
   };
   const flushWatchTime = (keepalive,continuePlayback=false) => {
@@ -1772,7 +1781,7 @@ function watch(item, initialJobs=[], autoplay=false) {
   const pauseWatchTime = () => flushWatchTime(false);
   player.addEventListener("playing",resumeWatchTime);
   player.addEventListener("ratechange",changeWatchRate);
-  for (const event of ["pause","waiting","stalled","seeking","ended"]) player.addEventListener(event,pauseWatchTime);
+  for (const event of ["pause","waiting","emptied","seeking","ended"]) player.addEventListener(event,pauseWatchTime);
   player.addEventListener("seeked",resumeWatchTime);
   const positionedTracks = new WeakSet();
   const positionSubtitles = node => {
@@ -2190,7 +2199,7 @@ function watch(item, initialJobs=[], autoplay=false) {
       player.removeEventListener(event,syncPlayerControls);
     document.removeEventListener("fullscreenchange",syncPlayerControls);
     document.removeEventListener("webkitfullscreenchange",syncPlayerControls);
-    for (const event of ["pause","waiting","stalled","seeking","ended"]) player.removeEventListener(event,pauseWatchTime);
+    for (const event of ["pause","waiting","emptied","seeking","ended"]) player.removeEventListener(event,pauseWatchTime);
     player.removeEventListener("seeked",resumeWatchTime);
     window.removeEventListener("pagehide",onHide);
     window.removeEventListener("keydown",activateShortcut);
