@@ -353,7 +353,7 @@ async function run() {
     previewPhase=true;
     const today=new Date(),day=`${today.getFullYear()}${String(today.getMonth()+1).padStart(2,'0')}${String(today.getDate()).padStart(2,'0')}`;
     const base={kind:'videos',channel_id:channel.id,upload_date:day,duration:120,preview_thumbnail:'/fixtures/poster.svg'};
-    videos=[{...base,id:'ready000001',title:'Saved video',state:'ready'},
+    videos=[{...base,id:'ready000001',title:'Saved video',state:'ready',quality_unavailable:480,quality_saved:360},
       {...base,id:'queue000001',title:'Waiting video',state:'queued'},
       {...base,id:'run00000001',title:'Downloading video',state:'running',progress_phase:'video',percent:16},
       {...base,id:'fail0000001',title:'Failed video',state:'failed',error:'lives_disabled'}];
@@ -366,6 +366,10 @@ async function run() {
     assert.equal(await evaluate('document.querySelector(".feed-filters [data-value=all]").getAttribute("aria-pressed")'),'true');
     assert.equal(await evaluate('document.querySelectorAll(".pending-card [data-action=watch]").length'),0);
     await until(()=>evaluate('[...document.querySelectorAll(".pending-card img")].every(img=>img.complete&&img.naturalWidth>0)'),'Pending thumbnails unavailable');
+    const qualityBadge=await evaluate('(()=>{const badge=document.querySelector("[data-video-id=ready000001] .quality-badge");return badge&&{text:badge.textContent,label:badge.getAttribute("aria-label"),height:badge.getBoundingClientRect().height}})()');
+    assert.deepEqual({text:qualityBadge?.text,label:qualityBadge?.label},{text:'360p · 480p ✕',label:'480p unavailable on YouTube; saved in 360p.'});
+    assert.ok(qualityBadge.height<=22,'Quality warning badge should stay compact');
+    assert.equal(await evaluate('document.querySelectorAll(".quality-badge").length'),1,'Only the capped video should carry the quality warning');
     const cardScreenshot=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(os.tmpdir(),'gridtube-download-cards.png'),Buffer.from(cardScreenshot.data,'base64'));
     await click('[data-video-id=ready000001] [data-action=organize]');

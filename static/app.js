@@ -109,6 +109,8 @@ const translations = {
   catalog_failed: ["Falha ao consultar o catálogo","Could not check the catalog"],
   download_failed: ["Falha no download","Download failed"],
   download_completed: ["Vídeo salvo","Video saved"],
+  quality_unavailable: ["Resolução pedida indisponível no YouTube; salva a maior abaixo dela","Requested resolution unavailable on YouTube; saved the highest below it"],
+  qualityUnavailable: ["indisponível no YouTube; salvo em","unavailable on YouTube; saved in"],
   removed: ["Removidos","Removed"],
   removeVideo: ["Excluir vídeo","Remove video"],
   deleteChannel: ["Excluir canal e vídeos","Delete channel and videos"],
@@ -928,13 +930,20 @@ function openSelectionMenu(item, anchor, point) {
   menu.querySelector("button").focus({preventScroll:true});
 }
 function newBadge(v) { return v.is_new?`<span class="new-badge">${t("newVideo")}</span>`:""; }
+function qualityShortfall(v) {
+  return v.quality_unavailable&&v.quality_saved?`${Number(v.quality_unavailable)}p ${t("qualityUnavailable")} ${Number(v.quality_saved)}p.`:"";
+}
+function qualityBadge(v) {
+  const note=qualityShortfall(v);
+  return note?`<span class="quality-badge" role="img" title="${esc(note)}" aria-label="${esc(note)}">${Number(v.quality_saved)}p · ${Number(v.quality_unavailable)}p ✕</span>`:"";
+}
 function card(v) {
   if (v.state!=="ready") return pendingCard(v);
   const length = duration(v.duration);
   return `<article class="card" data-video-id="${v.id}">${selectionCheckbox(v)}<a href="/watch/${v.id}" class="visual ${v.thumbnail?"":"no-thumb"}" data-action="watch" data-value="${v.id}" aria-label="${esc(`${t("play")} ${v.title}`)}">
     ${v.thumbnail?`<img src="${asset(v.id,v.thumbnail)}" alt="" loading="lazy">`:""}<span class="play">${icon("play")}</span>
     ${length?`<span class="timed">${length}</span>`:""}${v.position&&v.duration?`<progress max="${Number(v.duration)}" value="${Number(v.position)}"></progress>`:""}</a>
-    <div class="card-body"><div class="card-text"><h3>${esc(v.title)}</h3><small>${esc(originName(v))}${v.upload_date&&published(v.upload_date)?` · ${published(v.upload_date)}`:""}</small>${newBadge(v)}${v.watched?`<span class="watched-badge">${t("watched")}</span>`:""}</div>
+    <div class="card-body"><div class="card-text"><h3>${esc(v.title)}</h3><small>${esc(originName(v))}${v.upload_date&&published(v.upload_date)?` · ${published(v.upload_date)}`:""}</small>${newBadge(v)}${qualityBadge(v)}${v.watched?`<span class="watched-badge">${t("watched")}</span>`:""}</div>
     ${btn("organize",t("organize"),"more","flat icon-only",v.id)}</div></article>`;
 }
 function pendingCard(v) {
@@ -1165,7 +1174,7 @@ async function pollSystem() {
     if (history.dataset.rendered!==signature) {
       const date = new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"medium"});
       history.innerHTML = result.events.length ? `<ul class="system-events">${result.events.map(event=>
-        `<li class="${event.severity==="error"?"system-error":""}"><time>${date.format(event.timestamp*1000)}</time>
+        `<li class="${event.severity==="error"?"system-error":event.severity==="warning"?"system-warning":""}"><time>${date.format(event.timestamp*1000)}</time>
         <strong>${esc(t(event.code))}</strong>${event.detail&&!["backup_restored","backup_restore_failed"].includes(event.code)?`<pre>${esc(event.detail)}</pre>`:""}</li>`).join("")}</ul>` :
         `<p class="note">${t("noActivity")}</p>`;
       history.dataset.rendered = signature;
@@ -1578,6 +1587,7 @@ function watch(item, initialJobs=[], autoplay=false) {
                       <span class="menu-icon">${icon("speed")}</span><span class="menu-label">${t("playbackSpeed")}</span><span class="menu-value" id="playback-speed-value">${speedSummary(playbackRate)}</span><span class="menu-chevron">${icon("chevronRight")}</span></button>
                     <div class="menu-row menu-static" id="quality-row" hidden>
                       <span class="menu-icon">${icon("quality")}</span><span class="menu-label">${t("qualityLabel")}</span><span class="menu-value" id="quality-value"></span></div>
+                    <p id="quality-note" class="menu-note" hidden></p>
                     <button type="button" class="menu-row" data-menu-open="tracks" role="menuitem">
                       <span class="menu-icon">${icon("download")}</span><span class="menu-label">${t("moreLanguages")}</span><span class="menu-value menu-alert" id="tracks-value"></span><span class="menu-chevron">${icon("chevronRight")}</span></button>
                     <button type="button" class="menu-row" data-menu-open="shortcuts" role="menuitem">
@@ -1909,6 +1919,9 @@ function watch(item, initialJobs=[], autoplay=false) {
     qualityBadge.hidden=!quality;
     get("quality-row").hidden=!resolution;
     get("quality-value").textContent=resolution?`${resolution}p${quality?` ${quality}`:""}`:"";
+    const qualityNote=get("quality-note");
+    qualityNote.textContent=qualityShortfall(video);
+    qualityNote.hidden=!qualityNote.textContent;
     const tracksValue=get("tracks-value");
     tracksValue.textContent=failed?"!":"";
     tracksValue.title=failed?t("trackAttention"):"";

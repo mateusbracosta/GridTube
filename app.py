@@ -1269,6 +1269,9 @@ class Archive:
         if row["state"] != "ready":
             self.queue_default_subtitles(db, row)
             system_event(db, "downloads", "download_completed", meta["title"])
+            if shortfall := quality_shortfall(row, meta):
+                system_event(db, "downloads", "quality_unavailable",
+                             f"{meta['title']} · {shortfall[0]}p → {shortfall[1]}p", "warning")
         return True
 
     def recover_publication(self, db, row):
@@ -1801,8 +1804,32 @@ class Archive:
         self.changed.set()
 
 
+def positive_int(value):
+    return value if type(value) is int and value > 0 else None
+
+
+def quality_shortfall(row, meta):
+    """Return (requested, saved) when YouTube had no rendition at the requested resolution limit."""
+    requested = meta.get("quality_requested")
+    if requested is None:
+        # Videos saved before 0.7.39 keep the preferences they were queued with.
+        try:
+            requested = json.loads(row["prefs"] or "{}").get("quality")
+        except (TypeError, ValueError, AttributeError):
+            return None
+    height = positive_int(meta.get("height"))
+    if not isinstance(requested, str) or not requested.isdigit() or not height:
+        return None
+    width = positive_int(meta.get("width")) or height
+    short, long = min(width, height), max(width, height)
+    # Wide renditions such as 1920x800 are still YouTube's 1080p tier.
+    tier = max(short, round(long * 9 / 16))
+    return (int(requested), short) if tier < int(requested) else None
+
+
 def library_video(row, db, profiles=None, summary=False, new_badge_days=None):
     meta = json.loads(row["metadata"]) if row["metadata"] else {}
+    shortfall = quality_shortfall(row, meta) if row["state"] == "ready" else None
     if new_badge_days is None:
         new_badge_days = json.loads(db.execute("SELECT prefs FROM settings WHERE id=1").fetchone()[0]).get("new_badge_days", 0)
     is_new = (row["state"] == "ready" and bool(row["unopened_auto"])
@@ -1810,6 +1837,8 @@ def library_video(row, db, profiles=None, summary=False, new_badge_days=None):
     source = meta.get("source_channel_url")
     if summary:
         meta = {key: meta[key] for key in ("duration", "thumbnail", "upload_date", "source_channel") if key in meta}
+    if shortfall:
+        meta["quality_unavailable"], meta["quality_saved"] = shortfall
     if source:
         if profiles is None:
             profiles = {}
