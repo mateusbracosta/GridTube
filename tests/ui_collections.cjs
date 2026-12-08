@@ -74,6 +74,22 @@ const server = require('node:http').createServer((req,res)=>{
       const start=(Number(url.searchParams.get('page')||1)-1)*60;
       return json({videos:rows.slice(start,start+60),total:rows.length});
     }
+    if (req.method==='POST'&&url.pathname==='/api/resolutions') {
+      const id=new URL(data.url).searchParams.get('v');
+      const offered={link0000001:[360,1080],cat00000002:[360,720,1080],wait0000001:[360,720]};
+      return json({id,resolutions:offered[id]||[360,480,720]});
+    }
+    if (req.method==='POST'&&url.pathname==='/api/videos/resolution') {
+      const rows=videos.filter(v=>data.all?v.error==='resolution_choice':data.ids.includes(v.id));
+      rows.forEach(row=>{row.state='queued';row.error=null;});return json({changed:rows.length,skipped:0});
+    }
+    if (url.pathname==='/api/scans/playlists') return json({ok:true});
+    if (url.pathname==='/api/scans') {
+      const entries=['cat00000001','cat00000002'].map((id,i)=>({id,title:`Catalog ${i+1}`,kind:'videos',duration:60}));
+      if (url.searchParams.has('ids')) return json({ids:entries.map(item=>item.id)});
+      return json({state:'ready',name:'Regional',total:2,selectable:2,entries,playlists:[],playlists_state:'ready'});
+    }
+    if (req.method==='POST'&&url.pathname.endsWith('/queue')) return json({queued:data.selected.length,blocked:0});
     if (url.pathname.endsWith('/delete-preview')) return json({name:'Archive',ids:videos.map(v=>v.id),shared:1});
     if (url.pathname==='/api/videos/delete') {
       if (pending) {pending=false;return json({pending:true,removed:0});}
@@ -274,9 +290,11 @@ async function run() {
     const playlistUpdate=requests.find(r=>r.path==='/api/playlists/abc1230002'&&r.method==='PUT'&&r.data.name==='Renamed collection');
     assert.deepEqual(playlistUpdate.data.tags,['study','science']);
     assert.equal(playlistUpdate.data.description,'A focused collection');
+    await until(()=>evaluate('Boolean(document.querySelector("#collection-tag-filter"))'),'Tag filter unavailable');
     await evaluate('(()=>{const tagFilter=document.querySelector("#collection-tag-filter");tagFilter.value="p:study";tagFilter.dispatchEvent(new Event("change",{bubbles:true}))})()');
     await until(()=>evaluate('document.querySelector("#collection-tag-filter")?.value==="p:study"'),'Playlist tag filter unavailable');
     assert.ok(requests.some(r=>r.path==='/api/videos'&&new URLSearchParams(r.query).get('playlist_tag')==='study'));
+    await until(()=>evaluate('Boolean(document.querySelector("#collection-tag-filter"))'),'Tag filter unavailable');
     await evaluate('(()=>{const tagFilter=document.querySelector("#collection-tag-filter");tagFilter.value="";tagFilter.dispatchEvent(new Event("change",{bubbles:true}))})()');
     assert.equal(await evaluate('document.querySelectorAll(".content-tabs button").length'),3);
     await click('[data-action=contentKind][data-value=shorts]');
@@ -417,7 +435,57 @@ async function run() {
     await until(()=>evaluate('Boolean(document.querySelector(".feed-filters"))'),'Mobile filters unavailable');
     assert.equal(await evaluate('Math.abs(document.querySelector(".content-tabs").getBoundingClientRect().top-document.querySelector("#library-order").getBoundingClientRect().top)<1'),true);
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
-    console.log('Chromium verified: pending channel cards/progress/retry/cancel, combined filters, saved sorting, numeric settings, watched/ignored workflows, tabs, visibility, localization, collections and mobile layout.');
+    await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
+    videos=[{...base,id:'wait0000001',title:'Needs a resolution',state:'failed',error:'resolution_choice',requested_quality:'480',offered_resolutions:[360,720]},
+      {...base,id:'wait0000002',title:'Also waiting',state:'failed',error:'resolution_choice',requested_quality:'480',offered_resolutions:[144,360,1080]}];
+    const options=selector=>evaluate(`[...document.querySelector(${JSON.stringify(selector)}).options].map(option=>option.value)`);
+    const resolutionReady=()=>until(()=>evaluate('document.querySelector("dialog [name=quality]")?.disabled===false'),'Resolution choices unavailable');
+    await click('[data-action=scope][data-value=downloads]');
+    await until(()=>evaluate('document.querySelectorAll(".job.awaiting").length===2'),'Waiting videos were not marked');
+    assert.equal(await evaluate('document.querySelector("[data-video-id=wait0000001]").textContent.includes("480p is not offered for this video. Available: 360p, 720p.")'),true);
+    assert.equal(await evaluate('Boolean(document.querySelector("[data-video-id=wait0000001] [data-action=retry]"))'),false);
+    await click('[data-video-id=wait0000001] [data-action=chooseResolution]');await resolutionReady();
+    assert.deepEqual(await options('dialog [name=quality]'),['360','720','best']);
+    assert.equal(await evaluate('document.querySelector("dialog [name=quality]").value'),'360');
+    await click('dialog [data-action=close]');
+    await click('[data-action=chooseForAll]');await resolutionReady();
+    assert.deepEqual(await options('dialog [name=quality]'),['below','above','144','360','720','1080','best']);
+    await click('dialog [type=submit]');
+    await until(()=>evaluate('!document.querySelector("dialog").open&&!document.querySelector(".job.awaiting")'),'Bulk choice did not requeue');
+    assert.deepEqual(requests.filter(r=>r.path==='/api/videos/resolution').at(-1).data,{all:true,quality:'below'});
+
+    await click('[data-action=link]');
+    await evaluate('const url=document.querySelector("dialog [name=url]");url.value="https://www.youtube.com/watch?v=link0000001";url.dispatchEvent(new Event("input",{bubbles:true}))');
+    await until(()=>evaluate('document.querySelector("dialog .resolution-warning")?.hidden===false'),'Link dialog did not warn');
+    assert.deepEqual(await options('dialog [name=pref_quality]'),['','360','1080','best']);
+    assert.equal(await evaluate('document.querySelector("dialog .resolution-warning").textContent.startsWith("720p is not offered for this video.")'),true);
+    await evaluate('const quality=document.querySelector("dialog [name=pref_quality]");quality.value="1080";quality.dispatchEvent(new Event("change",{bubbles:true}))');
+    assert.equal(await evaluate('document.querySelector("dialog .resolution-warning").hidden'),true);
+    await click('dialog [data-action=close]');
+
+    regionalChannel.overrides={quality:'480'};
+    await cdp('Page.reload',{ignoreCache:true});
+    await until(()=>evaluate('Boolean(document.querySelector("[data-action=scope][data-value=\'channel:abc1230005\']"))'),'Reload lost the sidebar');
+    await click('[data-action=scope][data-value="channel:abc1230005"]');
+    await until(()=>evaluate('Boolean(document.querySelector("[data-action=browse]"))'),'Channel browse unavailable');
+    await click('[data-action=browse]');
+    await until(()=>evaluate('document.querySelectorAll(".catalog-item input").length===2'),'Catalog entries unavailable');
+    assert.equal(await evaluate('document.querySelector("#catalog-resolution").hidden'),true);
+    await evaluate('document.querySelectorAll(".catalog-item input").forEach(box=>box.click())');
+    await until(()=>evaluate('document.querySelector("#catalog-resolution .resolution-warning").hidden===false&&document.querySelector("#catalog-resolution .resolution-status").hidden'),'Channel selection did not warn');
+    assert.equal(await evaluate('document.querySelector("#catalog-resolution .resolution-warning").textContent'),
+      '1 of 2 selected videos lack 480p. They will wait in the queue until you pick another one.');
+    assert.deepEqual(await options('#catalog-quality'),['','360','480','720','1080','best']);
+    await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.equal(await evaluate('(()=>{const box=document.querySelector("dialog").getBoundingClientRect(),submit=document.querySelector("#catalog-submit").getBoundingClientRect();return document.querySelector("dialog").scrollWidth<=Math.ceil(box.width)&&submit.bottom<=innerHeight&&submit.right<=innerWidth})()'),true,'Channel warning should fit a phone');
+    const warningShot=await cdp('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(path.join(os.tmpdir(),'gridtube-channel-warning.png'),Buffer.from(warningShot.data,'base64'));
+    await evaluate('const pick=document.querySelector("#catalog-quality");pick.value="360";pick.dispatchEvent(new Event("change",{bubbles:true}))');
+    assert.equal(await evaluate('document.querySelector("#catalog-resolution .resolution-warning").hidden'),true);
+    await click('#catalog-submit');
+    await until(()=>evaluate('!document.querySelector("dialog").open'),'Channel selection did not queue');
+    assert.deepEqual(requests.filter(r=>r.path.endsWith('/queue')).at(-1).data,{selected:['cat00000001','cat00000002'],capture_overrides:{quality:'360'}});
+    console.log('Chromium verified: pending channel cards/progress/retry/cancel, combined filters, saved sorting, numeric settings, watched/ignored workflows, tabs, visibility, localization, collections, resolution choices and mobile layout.');
     console.log('Screenshot:',screenshotPath);
   } finally {
     socket?.close();

@@ -207,7 +207,33 @@ const translations = {
   compact: ["Compacto","Compact"],
   originalQuality: ["Qualidade original","Original quality"],
   quality: ["Resolução máxima","Maximum resolution"],
-  resolutionHelp: ["O limite de resolução vale para os dois modos. Melhor disponível remove esse limite.","The resolution limit applies to both modes. Best available removes this limit."],
+  resolutionHelp: ["O limite de resolução vale para os dois modos. Se o vídeo não tiver essa resolução, ele fica na fila aguardando você escolher outra. Melhor disponível remove o limite.","The resolution limit applies to both modes. If a video lacks that resolution, it waits in the queue until you pick another one. Best available removes the limit."],
+  resolutionWaitNote: ["Vídeos sem a resolução escolhida ficam na fila aguardando você escolher outra.","Videos without the chosen resolution wait in the queue until you pick another one."],
+  awaitingResolution: ["Aguardando resolução","Waiting for a resolution"],
+  resolution_choice: ["A resolução pedida não existe neste vídeo","The requested resolution is not offered for this video"],
+  invalid_resolution_choice: ["Escolha uma resolução válida.","Choose a valid resolution."],
+  resolutions_unavailable: ["Não foi possível consultar as resoluções no YouTube. O download ainda pode ser enviado.","Could not list the resolutions on YouTube. The download can still be sent."],
+  notOfferedHere: ["não existe neste vídeo.","is not offered for this video."],
+  availableResolutions: ["Disponíveis:","Available:"],
+  chooseResolution: ["Escolher resolução","Choose resolution"],
+  changeResolution: ["Alterar resolução","Change resolution"],
+  chooseForAll: ["Escolher para todos","Choose for all"],
+  awaitingBanner: ["Há vídeos aguardando a escolha da resolução.","Some videos are waiting for you to choose a resolution."],
+  newResolution: ["Nova resolução","New resolution"],
+  highestBelow: ["A maior abaixo da pedida, em cada vídeo","Highest below the request, per video"],
+  closestAbove: ["A mais próxima acima da pedida, em cada vídeo","Closest above the request, per video"],
+  checkingResolutions: ["Consultando resoluções no YouTube…","Checking resolutions on YouTube…"],
+  notOffered: ["não existe","not offered"],
+  willWait: ["O vídeo ficará na fila aguardando você escolher outra.","The video will wait in the queue until you pick another one."],
+  selectedResolution: ["Resolução para os marcados","Resolution for the selected videos"],
+  lacking: ["marcados não têm","selected videos lack"],
+  theyWillWait: ["Eles ficarão na fila aguardando você escolher outra.","They will wait in the queue until you pick another one."],
+  checkedFirst: ["Consultados só os primeiros","Only checked the first"],
+  restCheckedLater: ["os demais são conferidos na hora de baixar.","the others are checked when they download."],
+  notChecked: ["vídeo(s) não puderam ser consultados.","video(s) could not be checked."],
+  offeredIn: ["em","in"],
+  skippedUnchanged: ["sem essa opção, não alterados","without that option, unchanged"],
+  changedCount: ["alterados","changed"],
   best: ["Melhor disponível (sem limite)","Best available (no limit)"],
   audio: ["Áudio preferido","Preferred audio"],
   original: ["Original","Original"],
@@ -780,6 +806,8 @@ async function loadLibrary() {
       ${playlist.tags?.length?`<div class="channel-tags">${playlist.tags.map(tag=>`<span>${esc(tag)}</span>`).join("")}</div>`:""}
       ${playlist.description?`<details class="channel-description"><summary>${esc(playlist.description.split("\n")[0])}</summary><p>${esc(playlist.description)}</p></details>`:""}</div>`:"";
     const isQueue = scope==="downloads", isRemoved = scope==="removed";
+    const banner = videos.some(awaitingResolution)
+      ? `<div class="resolution-banner"><span>${t("awaitingBanner")}</span>${btn("chooseForAll",t("chooseForAll"),"settings","")}</div>` : "";
     const results = videos.length
       ? `<div class="${isQueue||isRemoved?"jobs":"grid"}">${videos.map(isQueue?job:isRemoved?removedRow:card).join("")}</div>`
       : `<p class="empty">${t(search?"emptyCatalog":isQueue?"noJobs":"nothing")}</p>`;
@@ -798,7 +826,7 @@ async function loadLibrary() {
         `<button type="button" data-action="libraryFilter" data-value="${value}" aria-pressed="${value==="all"?!libraryFilters.size:libraryFilters.has(value)}">${t(label)}</button>`).join("")}
       ${tagFilter}</div>`:"";
     const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${["newest","oldest"].map(value=>option(value,t(value),sortOrder)).join("")}</select>`:"";
-    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + (videos.length||selectedVideos.size?selectionToolbar():"") + results + pages(page,total,60,"page");
+    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + results + pages(page,total,60,"page");
     if (get("library-order")) get("library-order").onchange=async event=>{sortOrder=event.target.value;localStorage.setItem("gridtube.sort",sortOrder);page=1;rememberLibrary();await loadLibrary();};
     if(get("collection-tag-filter"))get("collection-tag-filter").onchange=async event=>{
       const value=event.target.value, split=value.indexOf(":");
@@ -884,7 +912,7 @@ function selectionToolbar() {
   return `<div class="selection-toolbar" ${selectedVideos.size?"":"hidden"} role="group" aria-label="${t("deleteSelected")}">
     <label class="check"><input type="checkbox" id="select-page">${t("selectPage")}</label>
     <span id="selected-count" aria-live="polite"></span>
-    ${btn("clearSelection",t("clearSelection"),"","flat")}${btn("deleteSelected",t("deleteSelected"),"trash","")}</div>`;
+    ${btn("clearSelection",t("clearSelection"),"","flat")}${btn("resolutionSelected",t("changeResolution"),"settings","")}${btn("deleteSelected",t("deleteSelected"),"trash","")}</div>`;
 }
 function selectionCount(count) { return `${count} ${t(count===1?"selectedVideoOne":"selectedVideos")}`; }
 function updateSelection() {
@@ -903,6 +931,8 @@ function updateSelection() {
     const button=get("library").querySelector(`[data-action="${action}"]`);
     if (button) button.disabled=!selectedVideos.size;
   }
+  const resolutionButton=get("library").querySelector('[data-action="resolutionSelected"]');
+  if (resolutionButton) resolutionButton.hidden=![...selectedVideos.values()].some(canChangeResolution);
 }
 function closeSelectionMenu(restoreFocus=false) {
   const menu=get("video-context-menu");
@@ -922,6 +952,7 @@ function openSelectionMenu(item, anchor, point) {
   menu.innerHTML=btn("selectVideo",t(selectedVideos.has(item.id)?"deselectVideo":"selectVideo"),"list","flat",item.id);
   if (item.state==="ready") menu.innerHTML+=btn("markWatched",t(item.watched?"markUnwatched":"markWatched"),"eye","flat",item.id)+
     btn("ignoreVideo",t(item.ignored?"unignoreVideo":"ignoreVideo"),"eyeOff","flat",item.id);
+  if (canChangeResolution(item)) menu.innerHTML+=btn("chooseResolution",t("changeResolution"),"settings","flat",item.id);
   menu.querySelectorAll("button").forEach(button=>button.setAttribute("role","menuitem"));
   menu.returnFocus=anchor;
   document.body.append(menu);
@@ -949,10 +980,20 @@ function card(v) {
     <div class="card-body"><div class="card-text"><h3>${esc(v.title)}</h3><small>${esc(originName(v))}${v.upload_date&&published(v.upload_date)?` · ${published(v.upload_date)}`:""}</small>${newBadge(v)}${qualityBadge(v)}${v.watched?`<span class="watched-badge">${t("watched")}</span>`:""}</div>
     ${btn("organize",t("organize"),"more","flat icon-only",v.id)}</div></article>`;
 }
+function awaitingResolution(v) { return v.state==="failed"&&v.error==="resolution_choice"; }
+function canChangeResolution(v) { return v.state==="queued"||v.state==="failed"; }
+function resolutionList(values) { return values.map(value=>`${Number(value)}p`).join(", "); }
+function jobStateLabel(v) { return t(awaitingResolution(v)?"awaitingResolution":v.state==="queued"?"queuedState":v.state); }
+function jobError(v) {
+  if (!awaitingResolution(v)) return t(v.error);
+  const offered=v.offered_resolutions||[];
+  const missing=/^\d+$/.test(v.requested_quality)?`${v.requested_quality}p ${t("notOfferedHere")}`:`${t("resolution_choice")}.`;
+  return offered.length?`${missing} ${t("availableResolutions")} ${resolutionList(offered)}.`:missing;
+}
 function pendingCard(v) {
-  const label=t(v.state==="queued"?"queuedState":v.state);
+  const label=jobStateLabel(v), waiting=awaitingResolution(v);
   const picture=v.preview_thumbnail;
-  return `<article class="card pending-card ${v.state}" data-video-id="${v.id}">${selectionCheckbox(v)}
+  return `<article class="card pending-card ${v.state}${waiting?" awaiting":""}" data-video-id="${v.id}">${selectionCheckbox(v)}
     <div class="visual pending-visual" aria-label="${esc(`${jobTitle(v)} · ${label}`)}">
       ${picture?`<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">`:""}
       ${v.duration?`<span class="timed">${duration(v.duration)}</span>`:""}
@@ -960,8 +1001,8 @@ function pendingCard(v) {
     </div><div class="card-body"><div class="card-text"><h3>${esc(jobTitle(v))}</h3>
       <small>${esc(originName(v))}</small><span class="pending-state">${esc(label)}</span></div>
       ${btn("selectionMenu",t("moreOptions"),"more","flat icon-only",v.id)}</div>
-    ${v.error?`<p class="pending-error" title="${esc(t(v.error))}">${esc(t(v.error))}</p>`:""}
-    <div class="pending-actions">${v.state==="failed"?btn("retry",t("retry"),"download","",v.id):""}
+    ${v.error?`<p class="pending-error" title="${esc(jobError(v))}">${esc(jobError(v))}</p>`:""}
+    <div class="pending-actions">${waiting?btn("chooseResolution",t("chooseResolution"),"settings","",v.id):v.state==="failed"?btn("retry",t("retry"),"download","",v.id):""}
       ${v.state!=="cancelling"?btn("cancelDownload",t(v.state==="failed"?"removeDownload":"cancelDownload"),"trash","danger icon-only",v.id):""}</div>
   </article>`;
 }
@@ -969,11 +1010,12 @@ function jobTitle(v) {
   return v.title && v.title !== v.url && v.title !== v.id ? v.title : `${t("youtubeVideo")} · ${v.id}`;
 }
 function job(v) {
-  return `<article class="job" data-video-id="${v.id}">${selectionCheckbox(v)}<div><strong>${esc(jobTitle(v))}</strong><small>${t(v.state==="queued"?"queuedState":v.state)}</small>
+  const waiting=awaitingResolution(v);
+  return `<article class="job${waiting?" awaiting":""}" data-video-id="${v.id}">${selectionCheckbox(v)}<div><strong>${esc(jobTitle(v))}</strong><small>${jobStateLabel(v)}</small>
     ${v.state==="running"?jobProgress(v):""}
-    ${v.error?`<small>${esc(t(v.error))}</small>`:""}</div><aside class="job-actions">
+    ${v.error?`<small>${esc(jobError(v))}</small>`:""}</div><aside class="job-actions">
       ${btn("selectionMenu",t("moreOptions"),"more","flat icon-only",v.id)}
-      ${v.state==="failed"?`${btn("editRetry",t("editRetry"),"settings","",v.id)}${btn("retry",t("retry"),"","flat",v.id)}`:""}
+      ${waiting?btn("chooseResolution",t("chooseResolution"),"settings","",v.id):v.state==="failed"?`${btn("editRetry",t("editRetry"),"settings","",v.id)}${btn("retry",t("retry"),"","flat",v.id)}`:""}
       ${v.state!=="cancelling"?btn("cancelDownload",t(v.state==="failed"?"removeDownload":"cancelDownload"),"trash","danger",v.id):""}
     </aside></article>`;
 }
@@ -1270,33 +1312,134 @@ function videoCaptureFields(channelId, values={}) {
   const inherited = {...state.settings,...channel?.overrides};
   return prefs(values,true,{single:true,inherited,inheritLabel:t(channel?"useChannel":"inherit")});
 }
+// Resolutions YouTube offers, kept for the page session so a selection is not looked up twice.
+const knownResolutions = new Map();
+const watchUrl = id => `https://www.youtube.com/watch?v=${id}`;
+async function lookupResolutions(url) {
+  const {id,resolutions} = await api("/resolutions","POST",{url});
+  knownResolutions.set(id,resolutions);
+  return resolutions;
+}
+function lacksResolution(quality, offered) {
+  return /^\d+$/.test(quality)&&offered.length>0&&!offered.includes(Number(quality));
+}
+const qualityLabel = quality => quality==="best"?t("best"):`${quality}p`;
+const resolutionNotes = `<p class="note resolution-status" role="status" hidden></p><p class="resolution-warning" role="status" hidden></p>`;
+function showNote(element, text) { element.textContent=text; element.hidden=!text; }
+// Replaces a download form's fixed resolution list with what the pasted video actually offers.
+function resolutionPicker(form, channelId, address) {
+  let offered=null, url="", sequence=0;
+  const status=form.querySelector(".resolution-status"), warning=form.querySelector(".resolution-warning");
+  const paint=()=>{
+    const control=form.elements.pref_quality;
+    if (!offered||!control) return showNote(warning,"");
+    const channel=channelOf(channelId()), inherited=String({...state.settings,...channel?.overrides}.quality);
+    const current=control.value, values=offered.map(String);
+    const inheritedLabel=`${t(channel?"useChannel":"inherit")} · ${qualityLabel(inherited)}`+
+      (lacksResolution(inherited,offered)?` (${t("notOffered")})`:"");
+    // A limit chosen before the answer arrived stays selected, so it is never swapped silently.
+    const missing=lacksResolution(current,offered)?[[current,`${current}p (${t("notOffered")})`]]:[];
+    control.innerHTML=[["",inheritedLabel],...values.map(value=>[value,`${value}p`]),...missing,["best",t("best")]]
+      .map(([value,label])=>option(value,label,current)).join("");
+    const wanted=control.value||inherited;
+    showNote(warning,lacksResolution(wanted,offered)?
+      `${wanted}p ${t("notOfferedHere")} ${t("availableResolutions")} ${resolutionList(offered)}. ${t("willWait")}`:"");
+  };
+  const check=async()=>{
+    const next=address().trim();
+    if (next===url) return paint();
+    url=next; offered=null; const current=++sequence;
+    showNote(warning,""); showNote(status,"");
+    if (!/^https?:\/\/([\w-]+\.)?(youtube\.com|youtu\.be)\/./i.test(next)) return;
+    showNote(status,t("checkingResolutions"));
+    try {
+      const resolutions=await lookupResolutions(next);
+      if (current!==sequence||!form.isConnected) return;
+      offered=resolutions.length?resolutions:null; showNote(status,""); paint();
+    } catch (error) {
+      if (current===sequence&&form.isConnected) showNote(status,error.message==="invalid_url"?"":t("resolutions_unavailable"));
+    }
+  };
+  form.addEventListener("change",event=>{ if (event.target.name==="pref_quality") paint(); });
+  return {check,paint};
+}
 function downloadByLink() {
   const channel = scope.startsWith("channel:") ? scope.slice(8) : "";
   simple("addLink",`${field("url","","type=url required")}
     ${select("channel",t("channel"),channels(),channel)}
     <fieldset class="capture-options"><legend>${t("videoOptions")}</legend>
       <p class="note">${t("videoOptionsNote")}</p>
-      <div id="link-options">${videoCaptureFields(channel)}</div>
+      <div id="link-options">${videoCaptureFields(channel)}</div>${resolutionNotes}
     </fieldset>`,"addLink",async data=>{
       const {queued} = await api("/downloads","POST",
         {url:data.get("url"),channel:data.get("channel"),overrides:readPrefs(data)});
       await finish(t(queued?"queued":"saved"));
     });
   const form = get("simple");
+  const picker = resolutionPicker(form,()=>form.elements.channel.value,()=>form.elements.url.value);
+  form.elements.url.oninput = debounced(picker.check);
   form.elements.channel.onchange = event=>{
     const values = readPrefs(new FormData(form));
     get("link-options").innerHTML = videoCaptureFields(event.target.value,values);
+    picker.paint();
   };
 }
 function editRetry(item) {
   if (!item || item.state!=="failed") return;
   simple("editRetry",`<strong class="wrap">${esc(jobTitle(item))}</strong>
     <fieldset class="capture-options"><legend>${t("videoOptions")}</legend>
-      <p class="note">${t("videoOptionsNote")}</p>${videoCaptureFields(item.channel_id,item.capture_overrides)}
+      <p class="note">${t("videoOptionsNote")}</p>${videoCaptureFields(item.channel_id,item.capture_overrides)}${resolutionNotes}
     </fieldset>`,"retry",async data=>{
       await api(`/videos/${item.id}/retry`,"POST",{overrides:readPrefs(data)});
       await finish(t("queuedState"));
     });
+  resolutionPicker(get("simple"),()=>item.channel_id,()=>watchUrl(item.id)).check();
+}
+// One video or many: offer what they really have and requeue them with the new limit.
+function changeResolution(items, everything=false) {
+  const targets=items.filter(canChangeResolution);
+  if (!targets.length) return;
+  const single=targets.length===1&&!everything;
+  simple("changeResolution",`<strong class="wrap">${esc(single?jobTitle(targets[0]):everything?t("awaitingBanner"):selectionCount(targets.length))}</strong>
+    ${single&&awaitingResolution(targets[0])?`<p class="resolution-warning">${esc(jobError(targets[0]))}</p>`:""}
+    <label>${t("newResolution")}<select name="quality" required disabled></select></label>
+    <p class="note resolution-status" role="status" hidden></p>`,"save",async data=>{
+      const quality=data.get("quality");
+      const {changed,skipped}=await api("/videos/resolution","POST",
+        everything?{all:true,quality}:{ids:targets.map(v=>v.id),quality});
+      selectedVideos.clear();
+      await finish(single&&changed?t("queuedState"):[`${changed} ${t("changedCount")}`,
+        skipped?`${skipped} ${t("skippedUnchanged")}`:""].filter(Boolean).join(" · "));
+    });
+  const form=get("simple"), control=form.elements.quality, status=form.querySelector(".resolution-status");
+  const submit=form.querySelector('[type="submit"]');
+  submit.disabled=true;
+  const stored=v=>awaitingResolution(v)&&v.offered_resolutions?.length?v.offered_resolutions:null;
+  // A single video is listed again, because YouTube may have finished processing more resolutions.
+  const offeredOf=v=>single?knownResolutions.get(v.id)??stored(v):stored(v)??knownResolutions.get(v.id);
+  if (single) knownResolutions.delete(targets[0].id);
+  (async()=>{
+    const unchecked=(single?targets:targets.filter(v=>!offeredOf(v))).slice(0,resolutionLookupLimit);
+    for (const [index,video] of unchecked.entries()) {
+      showNote(status,`${t("checkingResolutions")} ${index+1}/${unchecked.length}`);
+      try { await lookupResolutions(watchUrl(video.id)); } catch { /* Listed below as not checked. */ }
+      if (!form.isConnected) return;
+    }
+    const lists=targets.map(offeredOf).filter(list=>list?.length);
+    const union=[...new Set(lists.flat())].sort((a,b)=>a-b);
+    const choices=union.map(value=>[String(value),single?`${value}p`:
+      `${value}p · ${t("offeredIn")} ${lists.filter(list=>list.includes(value)).length}/${targets.length}`]);
+    const relative=!single&&targets.every(awaitingResolution);
+    if (relative) choices.unshift(["below",t("highestBelow")],["above",t("closestAbove")]);
+    choices.push(["best",t("best")]);
+    const requested=Number(targets[0].requested_quality);
+    const preferred=relative?"below":single&&union.length&&requested?String(union.includes(requested)?requested:
+      union.filter(value=>value<requested).at(-1)??union.find(value=>value>requested)):"best";
+    control.innerHTML=choices.map(([value,label])=>option(value,label,preferred)).join("");
+    control.disabled=false; submit.disabled=false;
+    const missed=targets.length-lists.length;
+    showNote(status,missed?`${missed} ${t("notChecked")}`:"");
+  })();
 }
 async function finish(message=t("done")) {
   modal.close();
@@ -1319,7 +1462,7 @@ function editChannel(channel, videoId) {
     ${!channel?.source?`<small class="note">${t("channelAppearanceHelp")}</small>${collectionFields(channel,"folder")}`:""}</fieldset>`;
   const titleFilter = channel?.source ? `<label>${t("titleFilter")}<input name="titleFilter" maxlength="120" value="${esc(channel.title_filter||"")}" placeholder="${t("titleExample")}"></label><small class="note">${t("titleFilterHelp")}</small>` : "";
   const downloads = `<fieldset class="channel-section"><legend>${t("channelDownloadSection")}</legend>
-    <p class="note">${t("channelDownloadHelp")}</p>${titleFilter}
+    <p class="note">${t("channelDownloadHelp")} ${t("resolutionWaitNote")}</p>${titleFilter}
     ${prefs(channel?.overrides||{},true,{inherited:state.settings})}</fieldset>`;
   simple(channel?"edit":"localChannel",organization+source+presentation+downloads,"save",async data=>{
     const result=createdId?{id:createdId}:await api(channel?`/channels/${channel.id}`:"/channels",channel?"PUT":"POST",
@@ -1398,9 +1541,16 @@ function openCatalog(source,channel) {
       <button id="catalog-clear" class="flat" type="button">${t("clearSelection")}</button>
     </div>
     <div id="catalog-results"></div><p role="alert"></p></div>
-    <div class="dialog-actions"><span class="count" id="selection"></span><button type="submit" class="accent" id="catalog-submit">${t(channel?"queueSelection":"saveChannel")}</button></div></form>`,"catalog-dialog");
-  const session = {source,channel,picks:new Set(),limit:60,last:"",seq:0,pending:true,busy:false,selectable:0,total:0};
+    <div class="dialog-actions catalog-actions">
+      <div id="catalog-resolution" class="catalog-resolution" hidden>
+        <label>${t("selectedResolution")}<select id="catalog-quality" name="catalog_quality"></select></label>${resolutionNotes}</div>
+      <span class="count" id="selection"></span><button type="submit" class="accent" id="catalog-submit">${t(channel?"queueSelection":"saveChannel")}</button></div></form>`,"catalog-dialog");
+  const session = {source,channel,picks:new Set(),limit:60,last:"",seq:0,pending:true,busy:false,selectable:0,total:0,
+    resolutionKey:"",resolutionRun:0,unreadable:new Set()};
   catalog = session;
+  get("catalog-quality").onchange = ()=>paintCatalogResolutions(session);
+  const channelQuality = get("catalog-form").elements.pref_quality;
+  if (channelQuality) channelQuality.onchange = ()=>paintCatalogResolutions(session);
   function changed() {
     session.limit=60;
     pollCatalog(session);
@@ -1465,8 +1615,10 @@ function openCatalog(source,channel) {
     session.busy = true;
     try {
       const selected = [...session.picks];
-      const result = channel ? await api(`/channels/${channel.id}/queue`,"POST",{selected}) :
-        await api("/channels","POST",{source,selected,name:data.get("name"),overrides:readPrefs(data),
+      const quality = data.get("catalog_quality");
+      const captured = quality ? {capture_overrides:{quality}} : {};
+      const result = channel ? await api(`/channels/${channel.id}/queue`,"POST",{selected,...captured}) :
+        await api("/channels","POST",{source,selected,...captured,name:data.get("name"),overrides:readPrefs(data),
           auto:data.has("auto"),title_filter:data.get("title_filter")});
       await finish([result.queued?`${t("queued")} · ${result.queued}`:t("done"),
         result.blocked?`${t("blockedDownloads")} · ${result.blocked}`:""].filter(Boolean).join(" · "));
@@ -1483,6 +1635,57 @@ function selection() {
   get("catalog-all").disabled = catalog.pending || !catalog.selectable;
   get("catalog-clear").disabled = !count;
   for (const box of get("catalog-results").querySelectorAll('input[type="checkbox"]')) box.checked=catalog.picks.has(box.value);
+  checkCatalogResolutions(catalog);
+}
+// Videos are looked up one at a time; a larger selection is still checked when each download starts.
+const resolutionLookupLimit = 20;
+const debouncedCatalogLookup = debounced(()=>lookupCatalogResolutions(catalog));
+function checkCatalogResolutions(session) {
+  const key=[...session.picks].join();
+  if (key===session.resolutionKey) return;
+  session.resolutionKey=key;
+  paintCatalogResolutions(session);
+  debouncedCatalogLookup();
+}
+async function lookupCatalogResolutions(session) {
+  if (!session||catalog!==session||!modal.open) return;
+  const run=++session.resolutionRun;
+  for (const id of [...session.picks].slice(0,resolutionLookupLimit)) {
+    if (knownResolutions.has(id)||session.unreadable.has(id)) continue;
+    try { await lookupResolutions(watchUrl(id)); }
+    catch { session.unreadable.add(id); }
+    if (catalog!==session||!modal.open||run!==session.resolutionRun) return;
+    paintCatalogResolutions(session);
+  }
+}
+function paintCatalogResolutions(session) {
+  if (catalog!==session||!modal.open) return;
+  const box=get("catalog-resolution"), picks=[...session.picks];
+  box.hidden=!picks.length;
+  if (!picks.length) return;
+  const checked=picks.slice(0,resolutionLookupLimit);
+  const lists=checked.map(id=>knownResolutions.get(id)).filter(list=>list?.length);
+  const unread=checked.filter(id=>session.unreadable.has(id)).length;
+  const waiting=checked.filter(id=>!knownResolutions.has(id)&&!session.unreadable.has(id)).length;
+  const form=get("catalog-form"), control=get("catalog-quality");
+  const local=form.elements.pref_quality?.value;
+  const inherited=String(local||{...state.settings,...session.channel?.overrides}.quality);
+  const union=[...new Set(lists.flat())].sort((a,b)=>a-b);
+  const current=control.value;
+  const choices=[["",`${t(session.channel||local?"useChannel":"inherit")} · ${qualityLabel(inherited)}`],
+    ...union.map(value=>[String(value),`${value}p · ${t("offeredIn")} ${lists.filter(list=>list.includes(value)).length}/${lists.length}`]),
+    ["best",t("best")]];
+  // Keep the picked limit while the list is still being filled in.
+  if (current&&current!=="best"&&!union.includes(Number(current))) choices.splice(-1,0,[current,`${current}p`]);
+  control.innerHTML=choices.map(([value,label])=>option(value,label,current)).join("");
+  const wanted=control.value||inherited;
+  const lacking=lists.filter(list=>lacksResolution(wanted,list)).length;
+  showNote(box.querySelector(".resolution-warning"),
+    lacking?`${lacking} ${t("ofCount")} ${lists.length} ${t("lacking")} ${wanted}p. ${t("theyWillWait")}`:"");
+  showNote(box.querySelector(".resolution-status"),[
+    waiting?`${t("checkingResolutions")} ${checked.length-waiting}/${checked.length}`:"",
+    unread?`${unread} ${t("notChecked")}`:"",
+    picks.length>checked.length?`${t("checkedFirst")} ${checked.length}; ${t("restCheckedLater")}`:""].filter(Boolean).join(" · "));
 }
 async function pollCatalog(session) {
   if (!modal.open || catalog!==session) return;
@@ -2396,6 +2599,13 @@ async function act(action,value) {
     case "deleteChannel": await confirmBulkRemove("channel",value);break;
     case "deletePlaylist": await confirmBulkRemove("playlist",value);break;
     case "deleteSelected": await confirmBulkRemove();break;
+    case "resolutionSelected": changeResolution([...selectedVideos.values()]);break;
+    case "chooseForAll": {
+      const waiting=displayed.filter(awaitingResolution);
+      // The Downloads page covers every waiting video; a channel or playlist covers only its own.
+      changeResolution(waiting,scope==="downloads");break;
+    }
+    case "chooseResolution": if (item) changeResolution([item]);break;
     case "clearSelection": selectedVideos.clear();updateSelection();break;
     case "selectionMenu": {
       const anchor=get("library").querySelector(`[data-action="selectionMenu"][data-value="${CSS.escape(value)}"]`);

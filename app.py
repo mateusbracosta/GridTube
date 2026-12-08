@@ -83,7 +83,7 @@ DEFAULTS = {"download_mode": "compact", "quality": "720", "shorts": "include", "
             "max_duration": 0, "auto_delete_days": 0, "new_badge_days": 0}
 NUMERIC_PREFS = {"max_duration", "auto_delete_days", "new_badge_days"}
 CHOICES = {"download_mode": {"compact", "original"},
-           "quality": {"360", "480", "720", "1080", "1440", "2160", "best"},
+           "quality": {"144", "240", "360", "480", "720", "1080", "1440", "2160", "4320", "best"},
            "lives": {"include", "exclude", "only"},
            "shorts": {"include", "exclude", "only"}, "audio": {"original", "pt-BR", "en"},
            "subtitles": {"none", "pt-BR", "en", "both"}}
@@ -346,6 +346,7 @@ class Archive:
         self.files_lock = threading.Lock()
         self.next_retention_check = 0
         self.next_track_retry = 0
+        self.resolution_cache = {}
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             # Add fields referenced by new indexes before running the full schema.
@@ -1446,6 +1447,27 @@ class Archive:
         except OSError:
             logging.warning("Could not clear temporary inputs for %s", video_id)
 
+    def await_resolution_choice(self, db, row, offered):
+        metadata = json.loads(row["metadata"] or "{}")
+        metadata["offered_resolutions"] = offered
+        # YouTube adds renditions while it processes an upload, so the next listing must be a fresh one.
+        self.resolution_cache.pop(row["id"], None)
+        db.execute("""UPDATE video SET state='failed',error='resolution_choice',metadata=?,percent=0,
+                      progress_phase=NULL,progress_estimated=0,pending_folder=NULL,pending_channel=NULL
+                      WHERE id=?""", (encode(metadata), row["id"]))
+        system_event(db, "downloads", "resolution_choice",
+                     f"{row['title']} · {json.loads(row['prefs'])['quality']}p", "warning")
+
+    def offered_resolutions(self, url, video_id):
+        cached = self.resolution_cache.get(video_id)
+        if cached and cached[0] > timestamp():
+            return cached[1]
+        resolutions = collector.read_resolutions(url)
+        if len(self.resolution_cache) >= 500:
+            self.resolution_cache.clear()
+        self.resolution_cache[video_id] = (timestamp() + 3600, resolutions)
+        return resolutions
+
     def requeue_rate_limited_track(self, db):
         """Requeue at most one due subtitle, so a limited server is not hit by a burst."""
         now = timestamp()
@@ -1532,6 +1554,8 @@ class Archive:
                         row = db.execute("SELECT * FROM video WHERE id=?", (item["id"],)).fetchone()
                         if row["state"] == "cancelling":
                             self.finish_cancellation(db, row)
+                        elif isinstance(exc, collector.ResolutionChoiceNeeded):
+                            self.await_resolution_choice(db, row, exc.offered)
                         elif not row["pending_folder"] or self.recover_publication(db, row) is None:
                             logging.exception("Capture failed for %s", item["id"])
                             db.execute("""UPDATE video SET state='failed',error=?,
@@ -1866,6 +1890,21 @@ def quality_shortfall(row, meta):
     return (int(requested), short) if tier < int(requested) else None
 
 
+def picked_resolution(choice, requested, offered):
+    """Resolve a bulk choice for one queued video, or None when it does not apply to that video."""
+    if choice in {"below", "above"}:
+        if not offered or not str(requested).isdigit():
+            return None
+        lower = [value for value in offered if value < int(requested)]
+        higher = [value for value in offered if value > int(requested)]
+        if choice == "below":
+            return str(max(lower) if lower else min(offered))
+        return str(min(higher) if higher else max(offered))
+    if choice.isdigit() and offered and int(choice) not in offered:
+        return None
+    return choice
+
+
 def library_video(row, db, profiles=None, summary=False, new_badge_days=None):
     meta = json.loads(row["metadata"]) if row["metadata"] else {}
     shortfall = quality_shortfall(row, meta) if row["state"] == "ready" else None
@@ -1875,7 +1914,8 @@ def library_video(row, db, profiles=None, summary=False, new_badge_days=None):
               and (not new_badge_days or Archive.downloaded_at(row, meta) > timestamp() - new_badge_days * 86400))
     source = meta.get("source_channel_url")
     if summary:
-        meta = {key: meta[key] for key in ("duration", "thumbnail", "upload_date", "source_channel") if key in meta}
+        meta = {key: meta[key] for key in ("duration", "thumbnail", "upload_date", "source_channel",
+                                           "offered_resolutions") if key in meta}
     if shortfall:
         meta["quality_unavailable"], meta["quality_saved"] = shortfall
     if source:
@@ -1889,6 +1929,7 @@ def library_video(row, db, profiles=None, summary=False, new_badge_days=None):
             meta["source_profile"] = {"name": profile.get("name")} if summary else profile
     if row["state"] != "ready":
         meta["capture_overrides"] = json.loads(row["capture_overrides"])
+        meta["requested_quality"] = json.loads(row["prefs"]).get("quality")
         if row["state"] in {"queued", "running", "failed", "cancelling"}:
             meta["preview_thumbnail"] = f"https://i.ytimg.com/vi/{row['id']}/hqdefault.jpg"
     return {**meta, "is_new": is_new, "watched": bool(row["watched"]), "ignored": bool(row["ignored"]), **{key: row[key] for key in
@@ -2328,6 +2369,7 @@ def create_app(data=None, root=None, workers=True):
         selected = data.get("selected", [])
         if not valid_selection(selected):
             raise ValueError("invalid_selection")
+        captured = capture_preferences(data.get("capture_overrides", {}))
         with archive.files_lock, archive.db() as db:
             scan = db.execute("SELECT * FROM scan WHERE source=?", (source,)).fetchone() if source else None
             name = label(data.get("name") or (scan["name"] if scan else None))
@@ -2350,7 +2392,7 @@ def create_app(data=None, root=None, workers=True):
                 if not collector.capture_allowed(entry["kind"], prefs, entry["duration"]):
                     blocked += 1
                     continue
-                queued += archive.enqueue(db, entry, channel, prefs)
+                queued += archive.enqueue(db, entry, channel, {**prefs, **captured}, captured)
         archive.changed.set()
         return jsonify(id=channel["id"], queued=queued, blocked=blocked), 201
 
@@ -2427,9 +2469,11 @@ def create_app(data=None, root=None, workers=True):
 
     @app.post("/api/channels/<channel_id>/queue")
     def queue_selection(channel_id):
-        selected = body().get("selected")
+        data = body()
+        selected = data.get("selected")
         if not valid_selection(selected):
             raise ValueError("invalid_selection")
+        captured = capture_preferences(data.get("capture_overrides", {}))
         with archive.files_lock, archive.db() as db:
             channel = archive.channel(db, channel_id)
             prefs = archive.effective(db, channel)
@@ -2441,9 +2485,54 @@ def create_app(data=None, root=None, workers=True):
                 if not collector.capture_allowed(entry["kind"], prefs, entry["duration"]):
                     blocked += 1
                     continue
-                count += archive.enqueue(db, entry, channel, prefs)
+                count += archive.enqueue(db, entry, channel, {**prefs, **captured}, captured)
         archive.changed.set()
         return jsonify(queued=count, blocked=blocked)
+
+    @app.post("/api/videos/resolution")
+    def choose_resolution():
+        data = local_change()
+        choice, ids, everything = data.get("quality"), data.get("ids"), data.get("all") is True
+        if (not isinstance(choice, str) or choice not in CHOICES["quality"] | {"below", "above"}
+                or not everything and (not ids or not valid_selection(ids))):
+            raise ValueError("invalid_resolution_choice")
+        changed = skipped = 0
+        with archive.files_lock, archive.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if everything:
+                rows = db.execute("SELECT * FROM video WHERE state='failed' AND error='resolution_choice'").fetchall()
+            else:
+                rows = db.execute("""SELECT * FROM video WHERE state IN ('queued','failed')
+                    AND id IN (SELECT value FROM json_each(?))""", (encode(ids),)).fetchall()
+            for row in rows:
+                prefs, overrides = json.loads(row["prefs"]), json.loads(row["capture_overrides"])
+                offered = None
+                if row["error"] == "resolution_choice":
+                    # A listing made after the attempt is newer than the one the attempt stored.
+                    cached = archive.resolution_cache.get(row["id"])
+                    offered = (cached[1] if cached and cached[0] > timestamp()
+                               else json.loads(row["metadata"] or "{}").get("offered_resolutions"))
+                quality = picked_resolution(choice, prefs.get("quality"), offered)
+                if quality is None:
+                    skipped += 1
+                    continue
+                prefs["quality"] = overrides["quality"] = quality
+                db.execute("""UPDATE video SET state='queued',error=NULL,percent=0,progress_phase=NULL,
+                    progress_estimated=0,prefs=?,capture_overrides=? WHERE id=?""",
+                           (encode(prefs), encode(overrides), row["id"]))
+                changed += 1
+        archive.changed.set()
+        return jsonify(changed=changed, skipped=skipped)
+
+    @app.post("/api/resolutions")
+    def video_resolutions():
+        url, video_id = collector.youtube_url(body().get("url"), "video")
+        try:
+            resolutions = archive.offered_resolutions(url, video_id)
+        except Exception as exc:
+            logging.warning("Could not list the resolutions of %s: %s", video_id, exc)
+            return jsonify(error="resolutions_unavailable"), 502
+        return jsonify(id=video_id, resolutions=resolutions)
 
     @app.post("/api/downloads")
     def queue_url():

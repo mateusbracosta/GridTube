@@ -148,10 +148,21 @@ button.danger-solid:hover:not(:disabled){background:#861429;border-color:#ff8594
 .pending-state{display:block;margin-top:6px;font-size:12px;color:var(--muted)}
 .pending-card.running .pending-state,.pending-card.failed .pending-state{color:#ff8b98}
 .pending-card.failed{border-color:#85404a}
+.pending-card.awaiting{border-color:var(--warning-edge)}
+.pending-card.failed.awaiting .pending-state,.pending-card.awaiting .pending-error{color:var(--warning)}
 .pending-error{font-size:12px;color:#ff9aa5;overflow-wrap:anywhere;margin:9px 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .pending-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:9px}
 .pending-actions button{font-size:12px;padding:6px 9px}
 .jobs{display:grid;gap:10px}
+.job.awaiting{border-color:var(--warning-edge)}
+.job.awaiting > div > small{color:var(--warning)}
+.resolution-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid var(--warning-edge);border-radius:10px;background:var(--warning-bg);color:var(--warning)}
+.resolution-warning{margin:10px 0 0;padding:8px 10px;border:1px solid var(--warning-edge);border-radius:8px;background:var(--warning-bg);color:var(--warning);font-size:13px;overflow-wrap:anywhere}
+.resolution-warning[hidden],.resolution-status[hidden],.catalog-resolution[hidden]{display:none}
+.catalog-actions{flex-wrap:wrap}
+.catalog-resolution{flex-basis:100%;min-width:0}
+.catalog-resolution .note{margin:6px 0 0;font-size:13px}
+.catalog-resolution .resolution-warning{margin-top:8px}
 .job{display:flex;align-items:center;gap:15px;background:var(--panel);padding:13px;border:1px solid var(--edge);border-radius:9px;overflow-wrap:anywhere}
 .job > div{flex:1;min-width:0;display:grid;gap:5px}
 .job-progress{display:grid;gap:5px}

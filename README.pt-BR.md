@@ -104,7 +104,7 @@ Em **Organizar vídeo → Excluir vídeo**, escolha **Remover da biblioteca** pa
 
 ### Modo de download
 
-- **Resolução máxima** vale para os dois modos. Pode ser definida globalmente, por canal ou por vídeo. Alterar apenas a resolução mantém o modo herdado. **Melhor disponível (sem limite)** remove o teto de resolução. Alguns vídeos não têm todas as resoluções no YouTube; um vídeo longo pode ter 360p e 720p, mas não 480p. Nesse caso, o limite de 480p salva 360p, e o GridTube avisa no cartão do vídeo, no menu de configurações do player e no registro de atividade.
+- **Resolução máxima** vale para os dois modos. Pode ser definida globalmente, por canal ou por vídeo. Alterar apenas a resolução mantém o modo herdado. **Melhor disponível (sem limite)** remove o teto de resolução. Alguns vídeos não têm todas as resoluções no YouTube; um vídeo longo pode ter 360p e 720p, mas não 480p. O GridTube não troca por outra sozinho: o vídeo fica na fila aguardando você escolher. Ao colar um link, a lista mostra somente o que aquele vídeo oferece. Ao marcar vídeos de um canal, o GridTube consulta até 20 deles e avisa, antes de baixar, quantos não têm a resolução escolhida. Use **Escolher resolução** no vídeo que aguarda, **Escolher para todos**, ou marque vários e use **Alterar resolução**.
 - **Compacto** é o padrão. Dentro do limite configurado, o app encontra a melhor resolução e taxa de quadros disponíveis e prioriza o menor tamanho estimado entre as variantes comparáveis.
 - **Qualidade original** seleciona a maior resolução e taxa de quadros dentro do mesmo limite e segue a preferência de qualidade da origem nos formatos equivalentes. O app copia a imagem e o áudio fornecidos pelo YouTube em ambos os modos. A imagem corresponde à versão publicada na plataforma.
 
@@ -173,7 +173,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.41
+docker save -o gridtube-image.tar gridtube:0.7.42
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~

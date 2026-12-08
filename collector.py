@@ -504,6 +504,28 @@ def resolution(fmt):
     return min(width, height), max(width, height)
 
 
+STANDARD_RESOLUTIONS = (144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
+
+
+def offered_resolutions(formats):
+    """List the standard limits under which each picture YouTube offers first becomes downloadable."""
+    offered = set()
+    for fmt in formats:
+        if (not fmt.get("format_id") or fmt.get("has_drm") or fmt.get("vcodec") in {None, "none"}
+                or not fmt.get("height")):
+            continue
+        short, long = resolution(fmt)
+        # Wide pictures such as 1920x800 belong to the 1080p tier.
+        tier = max(short, long * 9 // 16)
+        offered.add(next((limit for limit in STANDARD_RESOLUTIONS if limit >= short and limit >= tier * 0.95),
+                         STANDARD_RESOLUTIONS[-1]))
+    return sorted(offered)
+
+
+def read_resolutions(url):
+    return offered_resolutions(read_video(url).get("formats") or [])
+
+
 def format_size(fmt, duration):
     if (size := fmt.get("filesize") or fmt.get("filesize_approx")) and size > 0:
         return size
@@ -568,6 +590,14 @@ def format_choice(formats, quality, language, mode, duration=None):
     comparable = [pair for pair in candidates if tier(pair[0]) == tier(best[0])]
     return min(comparable, key=lambda pair: (download_size(*pair, duration),
                                              not pair[0]["vcodec"].startswith(WEBM_VIDEO)))
+
+
+class ResolutionChoiceNeeded(ValueError):
+    """YouTube does not offer the requested resolution; the user picks one of the offered ones."""
+
+    def __init__(self, offered):
+        super().__init__("resolution_choice")
+        self.offered = offered
 
 
 class DownloadCancelled(Exception):
@@ -694,6 +724,9 @@ def download(url, prefs, work, bundle, progress, *, on_title, cancel=None, kind=
         raise ValueError("title_filter_mismatch")
     formats = info.get("formats") or []
     mode = prefs.get("download_mode", "compact")
+    offered = offered_resolutions(formats)
+    if prefs["quality"].isdigit() and offered and int(prefs["quality"]) not in offered:
+        raise ResolutionChoiceNeeded(offered)
     picture, audio = format_choice(formats, prefs["quality"], prefs["audio"], mode, info.get("duration"))
     separate = picture is not audio
     video_codec, audio_codec = picture["vcodec"], audio["acodec"]
