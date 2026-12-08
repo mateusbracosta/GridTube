@@ -179,6 +179,7 @@ CREATE TABLE IF NOT EXISTS track_job (
     video_id TEXT NOT NULL REFERENCES video(id) ON DELETE CASCADE,
     kind TEXT NOT NULL, code TEXT NOT NULL, allow_auto INTEGER NOT NULL,
     exact INTEGER NOT NULL, state TEXT NOT NULL, resolved TEXT, error TEXT, retry_at INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(video_id,kind,code)
 );
 CREATE INDEX IF NOT EXISTS track_pending ON track_job(state);
@@ -272,6 +273,18 @@ def timestamp():
     return int(time.time())
 
 
+# Waits added after YouTube's own retry time before a rate-limited subtitle is requested again.
+TRACK_RETRY_DELAYS = (15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60)
+
+
+def automatic_track_retry(job):
+    """Return when a rate-limited subtitle will be requested again, or None."""
+    if (job["state"] != "failed" or job["kind"] != "subtitle" or job["error"] != "track_rate_limited"
+            or job["attempts"] >= len(TRACK_RETRY_DELAYS)):
+        return None
+    return job["retry_at"] + TRACK_RETRY_DELAYS[job["attempts"]]
+
+
 def collection_appearance(value, default_icon="folder"):
     if not isinstance(value, dict):
         raise ValueError("invalid_appearance")
@@ -332,6 +345,7 @@ class Archive:
         self.profile_fetching = set()
         self.files_lock = threading.Lock()
         self.next_retention_check = 0
+        self.next_track_retry = 0
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             # Add fields referenced by new indexes before running the full schema.
@@ -374,6 +388,8 @@ class Archive:
             track_columns = {row["name"] for row in db.execute("PRAGMA table_info(track_job)")}
             if "retry_at" not in track_columns:
                 db.execute("ALTER TABLE track_job ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0")
+            if "attempts" not in track_columns:
+                db.execute("ALTER TABLE track_job ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
             db.execute("INSERT OR IGNORE INTO settings VALUES (1,?)", (encode(DEFAULTS),))
             if collector.DEPENDENCY_STARTUP_ERROR:
                 system_event(db, "dependency", collector.DEPENDENCY_STARTUP_ERROR, severity="error")
@@ -1430,6 +1446,23 @@ class Archive:
         except OSError:
             logging.warning("Could not clear temporary inputs for %s", video_id)
 
+    def requeue_rate_limited_track(self, db):
+        """Requeue at most one due subtitle, so a limited server is not hit by a burst."""
+        now = timestamp()
+        if now < self.next_track_retry:
+            return False
+        failed = db.execute("""SELECT t.rowid AS job_id,t.* FROM track_job t JOIN video v ON v.id=t.video_id
+            WHERE t.state='failed' AND t.kind='subtitle' AND t.error='track_rate_limited' AND v.state='ready'
+            ORDER BY t.retry_at,t.rowid""").fetchall()
+        for job in failed:
+            due = automatic_track_retry(job)
+            if due is not None and due <= now:
+                db.execute("UPDATE track_job SET state='queued',error=NULL,attempts=attempts+1 WHERE rowid=?",
+                           (job["job_id"],))
+                self.next_track_retry = now + 60
+                return True
+        return False
+
     def worker(self):
         recovering = False
         while True:
@@ -1451,6 +1484,7 @@ class Archive:
         while True:
             self.changed.clear()
             with self.db() as db:
+                self.requeue_rate_limited_track(db)
                 track = db.execute("""UPDATE track_job SET state='running' WHERE rowid=(
                     SELECT t.rowid FROM track_job t JOIN video v ON v.id=t.video_id
                     WHERE t.state='queued' AND v.state='ready' ORDER BY t.exact DESC,t.rowid LIMIT 1
@@ -1471,7 +1505,12 @@ class Archive:
                         retry_at = timestamp() + exc.seconds if isinstance(exc, collector.TrackRateLimited) else 0
                         db.execute("UPDATE track_job SET state='failed',error=?,retry_at=? WHERE rowid=?",
                                    (error, retry_at, track["job_id"]))
-                        system_event(db, "tracks", error, f"{track['video_id']} · {track['code']}", "error")
+                        if retry_at:
+                            # While YouTube is limiting, pause every automatic retry.
+                            self.next_track_retry = retry_at + TRACK_RETRY_DELAYS[0]
+                        # Automatic retries report only the first refusal and the last one.
+                        if not retry_at or track["attempts"] in {0, len(TRACK_RETRY_DELAYS)}:
+                            system_event(db, "tracks", error, f"{track['video_id']} · {track['code']}", "error")
                 continue
             with self.files_lock:
                 self.capture_cancelled.clear()
@@ -2569,7 +2608,11 @@ def create_app(data=None, root=None, workers=True):
         with archive.db() as db:
             row = archive.ready_video(db, video_id)
             jobs = [dict(job) for job in db.execute(
-                "SELECT kind,code,state,resolved,error,retry_at FROM track_job WHERE video_id=? ORDER BY rowid", (video_id,))]
+                "SELECT kind,code,state,resolved,error,retry_at,attempts FROM track_job WHERE video_id=? ORDER BY rowid",
+                (video_id,))]
+            for job in jobs:
+                job["auto_retry_at"] = automatic_track_retry(job)
+                del job["attempts"]
             video = library_video(row, db)
         if workers and (video.get("thumbnail_source") != "youtube"
                         or not video.get("audio_label_source") or not video.get("source_profile")):
@@ -2610,12 +2653,12 @@ def create_app(data=None, root=None, workers=True):
             if retry and retry["retry_at"] > timestamp():
                 return jsonify(error="track_rate_limited"), 429
             if data.get("retry") is True:
-                cursor = db.execute("""UPDATE track_job SET state='queued',error=NULL,retry_at=0
+                cursor = db.execute("""UPDATE track_job SET state='queued',error=NULL,retry_at=0,attempts=0
                     WHERE video_id=? AND kind=? AND code=? AND state='failed'""", (video_id, kind, code))
             else:
                 cursor = db.execute("""INSERT INTO track_job (video_id,kind,code,allow_auto,exact,state)
                VALUES (?,?,?,1,1,'queued') ON CONFLICT(video_id,kind,code) DO UPDATE
-               SET state='queued',allow_auto=1,exact=1,resolved=NULL,error=NULL,retry_at=0 WHERE track_job.state='failed'""",
+               SET state='queued',allow_auto=1,exact=1,resolved=NULL,error=NULL,retry_at=0,attempts=0 WHERE track_job.state='failed'""",
                           (video_id, kind, code))
         archive.changed.set()
         return jsonify(queued=bool(cursor.rowcount))
@@ -2649,7 +2692,7 @@ def create_app(data=None, root=None, workers=True):
             if row["state"] == "removed":
                 if archive.archived_picture_exists(row):
                     raise ValueError("external_media_returned")
-                db.execute("""UPDATE track_job SET state='queued',resolved=NULL,error=NULL,retry_at=0
+                db.execute("""UPDATE track_job SET state='queued',resolved=NULL,error=NULL,retry_at=0,attempts=0
                     WHERE video_id=? AND state='ready'""", (video_id,))
             overrides = (capture_preferences(data["overrides"]) if "overrides" in data
                          else json.loads(row["capture_overrides"]))

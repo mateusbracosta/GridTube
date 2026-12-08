@@ -282,6 +282,8 @@ const translations = {
   generated: ["automática","automatic"],
   translated: ["tradução automática","automatically translated"],
   retryAfter: ["Nova tentativa após","Retry after"],
+  autoRetryAt: ["Nova tentativa automática:","Automatic retry:"],
+  autoRetrySoon: ["Nova tentativa automática em breve","Automatic retry coming soon"],
   trackEmpty: ["Nenhuma faixa adicional disponível.","No additional tracks available."],
   track_rate_limited: ["O YouTube limitou temporariamente esta faixa (429). Tente novamente mais tarde.","YouTube temporarily rate-limited this track (429). Try again later."],
   track_unavailable: ["Esta faixa está indisponível.","This track is unavailable."],
@@ -1534,6 +1536,13 @@ async function pollCatalog(session) {
 }
 
 
+function automaticRetryLabel(at, now) {
+  if (at<=now) return t("autoRetrySoon");
+  const when=new Date(at*1000), time={hour:"2-digit",minute:"2-digit"};
+  const sameDay=when.toDateString()===new Date(now*1000).toDateString();
+  return `${t("autoRetryAt")} ${sameDay?when.toLocaleTimeString(locale,time):when.toLocaleString(locale,{day:"2-digit",month:"2-digit",...time})}`;
+}
+
 function languageName(code) {
   const name = tag => {
     try { return new Intl.DisplayNames([locale],{type:"language"}).of(tag) || tag; }
@@ -1968,7 +1977,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     if (newJobs !== trackSignature) {
       trackSignature = newJobs;
       get("track-jobs").innerHTML = jobs.filter(job=>job.state!=="ready").map(job=>`
-        <div class="track-job"><span>${esc(languageName(job.code))} · ${t(job.kind==="audio"?"watchAudio":"subtitleDownload")}<small>${esc(t(job.error || (job.state==="queued"?"queuedState":job.state)))}</small></span>
+        <div class="track-job"><span>${esc(languageName(job.code))} · ${t(job.kind==="audio"?"watchAudio":"subtitleDownload")}<small>${esc(t(job.error || (job.state==="queued"?"queuedState":job.state)))}</small>${job.auto_retry_at?`<small class="track-auto-retry">${esc(automaticRetryLabel(job.auto_retry_at,now))}</small>`:""}</span>
         ${job.state==="failed"?`<div class="track-actions">${waiting(job)?`<small>${t("retryAfter")} ${new Date(job.retry_at*1000).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"})}</small>`:`<button type="button" data-kind="${job.kind}" data-code="${esc(job.code)}">${t("retry")}</button>`}${trackTrash(job.kind,job.code,false)}</div>`:""}</div>`).join("");
     }
 

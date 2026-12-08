@@ -39,7 +39,7 @@ async function run(){
         if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);watchSeconds+=record.seconds;normalWatchSeconds+=record.normal_seconds;return json({ok:true});}
         if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);assert.equal(record.video_id,'fixture0001');watchedVideoRequests++;if(record.completed)completedVideoRequests++;return json({ok:true});}
         if(url==='/api/videos')return json({videos:[video],total:1});
-        if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[]});
+        if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[{kind:'subtitle',code:'pt-BR',state:'failed',error:'track_rate_limited',retry_at:1,auto_retry_at:Math.floor(Date.now()/1000)+900}]});
         if(url==='/api/videos/fixture0001/progress'){for await(const chunk of req){}return json({ok:true});}
         if(url==='/api/videos/fixture0001/watched'){let body='';for await(const chunk of req)body+=chunk;assert.equal(JSON.parse(body).watched,true);watchedRequests++;return json({ok:true});}
         if(url==='/media/fixture0001/main.webm'||url==='/playback/fixture0001/en'){
@@ -120,6 +120,7 @@ async function run(){
     assert.equal(await evaluate('document.querySelector("#audio-value").textContent'),'Original','The main settings view should show the current audio track');
     const menuViews='[...document.querySelectorAll(".settings-view")].filter(view=>!view.hidden).map(view=>view.dataset.view)';
     assert.deepEqual(await evaluate(menuViews),['main'],'Settings should open on the main menu');
+    assert.match(await evaluate('document.querySelector("#track-jobs .track-auto-retry").textContent'),/^Nova tentativa automática: \d{2}\D?\d{2}/,'A rate-limited subtitle should say when it will be requested again');
     const menuRow=await evaluate('(()=>{const row=document.querySelector("[data-menu-open=speed]").getBoundingClientRect(),panel=document.querySelector(".track-settings-panel").getBoundingClientRect(),frame=document.querySelector(".watch-frame").getBoundingClientRect();return {row:row.toJSON(),panel:panel.toJSON(),frame:frame.toJSON()}})()');
     assert.ok(menuRow.row.height>=36&&menuRow.panel.top>=menuRow.frame.top&&menuRow.panel.right<=menuRow.frame.right,`Settings menu should fit inside the player: ${JSON.stringify(menuRow)}`);
     await evaluate('document.querySelector("[data-menu-open=audio]").click()');
