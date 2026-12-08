@@ -25,6 +25,7 @@ from urllib.parse import quote
 
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.exceptions import BadRequest, HTTPException
+from werkzeug.wsgi import _RangeWrapper
 
 import collector
 import catalog_backup
@@ -1850,6 +1851,23 @@ def create_app(data=None, root=None, workers=True):
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
 
+    @app.after_request
+    def stream_ranges_asynchronously(response):
+        # Werkzeug serves a byte range through an iterator, which Waitress drains on a worker
+        # thread that blocks once a client stops reading. Browsers request media by range, so
+        # a few paused players could hold every thread. Hand Waitress the file positioned at
+        # the range start instead: its event loop then sends exactly Content-Length bytes.
+        body = response.response
+        wrap = request.environ.get("wsgi.file_wrapper")
+        if response.status_code != 206 or not wrap or not isinstance(body, _RangeWrapper):
+            return response
+        source = getattr(getattr(body, "iterable", None), "file", None)
+        if source is None or not source.seekable():
+            return response
+        source.seek(body.start_byte)
+        response.response = wrap(source, 256 * 1024)
+        return response
+
     if api_key:
         @app.before_request
         def require_api_key():
@@ -2757,10 +2775,14 @@ def create_app(data=None, root=None, workers=True):
     return app
 
 
+# Waitress settings shared by the container entry point and the stalled-client tests.
+SERVER_OPTIONS = {"threads": 16}
+
+
 if __name__ == "__main__":
     from waitress import serve
 
     logging.basicConfig(level=logging.INFO)
     # As PID 1 the default SIGTERM action is ignored; exit promptly on docker stop.
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
-    serve(create_app(), host="0.0.0.0", port=8080, threads=8)
+    serve(create_app(), host="0.0.0.0", port=8080, **SERVER_OPTIONS)
