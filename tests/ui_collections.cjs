@@ -449,7 +449,7 @@ async function run() {
     assert.equal(await evaluate('document.querySelector("dialog [name=quality]").value'),'360');
     await click('dialog [data-action=close]');
     await click('[data-action=chooseForAll]');await resolutionReady();
-    assert.deepEqual(await options('dialog [name=quality]'),['below','above','144','360','720','1080','best']);
+    assert.deepEqual(await options('dialog [name=quality]'),['below','above','360','best']);
     await click('dialog [type=submit]');
     await until(()=>evaluate('!document.querySelector("dialog").open&&!document.querySelector(".job.awaiting")'),'Bulk choice did not requeue');
     assert.deepEqual(requests.filter(r=>r.path==='/api/videos/resolution').at(-1).data,{all:true,quality:'below'});
@@ -457,10 +457,14 @@ async function run() {
     await click('[data-action=link]');
     await evaluate('const url=document.querySelector("dialog [name=url]");url.value="https://www.youtube.com/watch?v=link0000001";url.dispatchEvent(new Event("input",{bubbles:true}))');
     await until(()=>evaluate('document.querySelector("dialog .resolution-warning")?.hidden===false'),'Link dialog did not warn');
-    assert.deepEqual(await options('dialog [name=pref_quality]'),['','360','1080','best']);
-    assert.equal(await evaluate('document.querySelector("dialog .resolution-warning").textContent.startsWith("720p is not offered for this video.")'),true);
+    const linkBlocked=()=>evaluate('document.querySelector("dialog [type=submit]").disabled');
+    assert.deepEqual(await options('dialog [name=pref_quality]'),['choose','360','1080','best']);
+    assert.equal(await evaluate('document.querySelector("dialog .resolution-warning").textContent'),
+      '720p is not offered for this video. Choose an available resolution to enable the download.');
+    assert.equal(await linkBlocked(),true,'A link without the default resolution must wait for a choice');
     await evaluate('const quality=document.querySelector("dialog [name=pref_quality]");quality.value="1080";quality.dispatchEvent(new Event("change",{bubbles:true}))');
     assert.equal(await evaluate('document.querySelector("dialog .resolution-warning").hidden'),true);
+    assert.equal(await linkBlocked(),false);
     await click('dialog [data-action=close]');
 
     regionalChannel.overrides={quality:'480'};
@@ -474,14 +478,23 @@ async function run() {
     await evaluate('document.querySelectorAll(".catalog-item input").forEach(box=>box.click())');
     await until(()=>evaluate('document.querySelector("#catalog-resolution .resolution-warning").hidden===false&&document.querySelector("#catalog-resolution .resolution-status").hidden'),'Channel selection did not warn');
     assert.equal(await evaluate('document.querySelector("#catalog-resolution .resolution-warning").textContent'),
-      '1 of 2 selected videos lack 480p. They will wait in the queue until you pick another one.');
-    assert.deepEqual(await options('#catalog-quality'),['','360','480','720','1080','best']);
+      '1 of 2 selected videos lack 480p. Choose an available resolution to enable the download.');
+    const catalogBlocked=()=>evaluate('document.querySelector("#catalog-submit").disabled');
+    const toggleSecond=()=>evaluate('document.querySelectorAll(".catalog-item input")[1].click()');
+    assert.deepEqual(await options('#catalog-quality'),['choose','360','720','best']);
+    assert.equal(await catalogBlocked(),true,'The download must wait for an available resolution');
+    await toggleSecond();
+    assert.deepEqual(await options('#catalog-quality'),['','360','480','720','best']);
+    assert.equal(await catalogBlocked(),false,'A selection that has the default can download it');
+    await toggleSecond();
+    assert.equal(await catalogBlocked(),true);
     await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     assert.equal(await evaluate('(()=>{const box=document.querySelector("dialog").getBoundingClientRect(),submit=document.querySelector("#catalog-submit").getBoundingClientRect();return document.querySelector("dialog").scrollWidth<=Math.ceil(box.width)&&submit.bottom<=innerHeight&&submit.right<=innerWidth})()'),true,'Channel warning should fit a phone');
     const warningShot=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(os.tmpdir(),'gridtube-channel-warning.png'),Buffer.from(warningShot.data,'base64'));
     await evaluate('const pick=document.querySelector("#catalog-quality");pick.value="360";pick.dispatchEvent(new Event("change",{bubbles:true}))');
     assert.equal(await evaluate('document.querySelector("#catalog-resolution .resolution-warning").hidden'),true);
+    assert.equal(await catalogBlocked(),false);
     await click('#catalog-submit');
     await until(()=>evaluate('!document.querySelector("dialog").open'),'Channel selection did not queue');
     assert.deepEqual(requests.filter(r=>r.path.endsWith('/queue')).at(-1).data,{selected:['cat00000001','cat00000002'],capture_overrides:{quality:'360'}});
