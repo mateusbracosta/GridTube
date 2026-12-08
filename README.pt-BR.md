@@ -6,7 +6,7 @@
 
 Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet e consultar o acervo pela rede local.
 
-Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. Em Configurações → Interface, escolha tema claro/escuro, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo.
+Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. Em Configurações → Interface, escolha tema claro/escuro, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo. Os dois temas usam os mesmos tamanhos de botões, campos, títulos e filtros. No celular, o menu lateral escurece o restante da tela e fecha ao tocar fora dele; Estatísticas mostra os períodos em duas colunas.
 
 O endereço padrão é `127.0.0.1:3987`. Para usar na rede local, configure `GRIDTUBE_BIND` com o IP do computador. A autenticação HTTP Basic opcional protege interface, API e mídia: defina uma chave aleatória longa em `GRIDTUBE_API_KEY` no `.env`. O navegador solicitará usuário `gridtube` e senha igual à chave. Fora da rede local, use VPN ou HTTPS por proxy reverso. O proxy deve sobrescrever `X-Forwarded-Proto` e `X-Forwarded-Host` com os valores públicos da requisição.
 
@@ -173,7 +173,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.36
+docker save -o gridtube-image.tar gridtube:0.7.37
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~

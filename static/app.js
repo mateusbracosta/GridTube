@@ -770,7 +770,7 @@ async function loadLibrary() {
       channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${playlist?
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
-        <a class="accent" href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
+        <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
     const playlistMeta=playlist?`<div class="collection-meta">
       ${playlist.tags?.length?`<div class="channel-tags">${playlist.tags.map(tag=>`<span>${esc(tag)}</span>`).join("")}</div>`:""}
       ${playlist.description?`<details class="channel-description"><summary>${esc(playlist.description.split("\n")[0])}</summary><p>${esc(playlist.description)}</p></details>`:""}</div>`:"";
@@ -2406,6 +2406,8 @@ async function act(action,value) {
   }
 }
 document.addEventListener("click",event=>{
+  // The mobile drawer backdrop is the shell's ::after, so its clicks target the shell itself.
+  if (event.target.matches?.(".shell.menu")) { event.target.classList.remove("menu"); return; }
   const checkbox=event.target.closest("[data-select-video]");
   if (checkbox) {
     const id=checkbox.dataset.selectVideo, checked=checkbox.checked;

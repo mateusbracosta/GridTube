@@ -305,7 +305,7 @@ async function run() {
     await click('[data-value="channel:abc1230005"]');
     await until(()=>evaluate('document.querySelector(".channel-description")?.textContent.includes("Seja bem-vindo")'),'PT-BR channel bio unavailable');
     const controlSizes=await evaluate('[...document.querySelectorAll(".channel-actions button,.content-tabs button,.feed-filters button,.library-order")].map(element=>({height:element.getBoundingClientRect().height,radius:getComputedStyle(element).borderRadius}))');
-    assert.ok(controlSizes.length>6&&controlSizes.every(value=>value.height===28&&value.radius==='999px'),JSON.stringify(controlSizes));
+    assert.ok(controlSizes.length>6&&controlSizes.every(value=>value.height===30&&value.radius==='999px'),JSON.stringify(controlSizes));
     assert.equal(await evaluate('[...document.querySelectorAll(".channel-actions svg")].every(icon=>icon.getBoundingClientRect().width===14&&icon.getBoundingClientRect().height===14)'),true);
     assert.equal(await evaluate('Math.abs(document.querySelector(".content-tabs").getBoundingClientRect().top-document.querySelector("#library-order").getBoundingClientRect().top)<1'),true);
     const controlsScreenshot=await cdp('Page.captureScreenshot',{format:'png'});

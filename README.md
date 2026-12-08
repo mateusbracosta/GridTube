@@ -10,7 +10,7 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 - Set **Maximum resolution** globally, by channel, or for a single link. This limit applies to both **Compact** and **Original quality**. Compact finds a smaller variant at the best resolution and frame rate within the limit; Original follows the source's quality preference within the same limit. **Best available (no limit)** removes the resolution cap. The main audio and video streams are copied from YouTube.
 - Save preferred audio and subtitle languages. Find and download additional tracks from the player when the source offers them.
 - Organize videos into channels and playlists. The interface supports English and Brazilian Portuguese.
-- Add tags to channels and playlists and filter the library by tag. Describe playlists for context. Choose light or dark theme and compact or comfortable cards in Interface settings. Optional playlist auto-advance stops at the last item.
+- Add tags to channels and playlists and filter the library by tag. Describe playlists for context. Choose light or dark theme and compact or comfortable cards in Interface settings. Both themes share the same sizes for buttons, fields, headings and filters. On phones, the side menu dims the rest of the screen and closes when you tap outside it; Statistics shows periods in two columns. Optional playlist auto-advance stops at the last item.
 
 ## Run with Docker
 
