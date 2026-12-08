@@ -2,7 +2,7 @@ name: gridtube
 
 services:
   gridtube:
-    image: gridtube:0.7.35
+    image: gridtube:0.7.36
     build: .
     ports:
       - "${GRIDTUBE_BIND:-${UNTUBE_BIND:-127.0.0.1}}:${GRIDTUBE_PORT:-${UNTUBE_PORT:-3987}}:8080"

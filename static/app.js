@@ -298,7 +298,6 @@ const translations = {
   watchUnavailable: ["Este vídeo não está disponível na biblioteca.","This video is unavailable in the library."],
   upNext: ["A seguir","Up next"],
   autoPlay: ["Reprodução automática da playlist","Playlist autoplay"],
-  moreTracks: ["Mais faixas","More tracks"],
   showDescription: ["Ver descrição completa","Show full description"],
   hideDescription: ["Recolher descrição","Collapse description"],
   videoOptions: ["Opções para este vídeo","Options for this video"],
@@ -316,7 +315,23 @@ const translations = {
   exitFullscreen: ["Sair da tela cheia","Exit fullscreen"],
   playbackSpeed: ["Velocidade da reprodução","Playback speed"],
   normalSpeed: ["Normal","Normal"],
-  playerShortcuts: ["Atalhos: Espaço/K reproduzir ou pausar · ←/→ 5 s · J/L 10 s · Shift+&lt; / Shift+&gt; velocidade · R normal · M mudo · F tela cheia · T cinema · C legendas.","Shortcuts: Space/K play or pause · ←/→ 5 sec · J/L 10 sec · Shift+&lt; / Shift+&gt; speed · R normal speed · M mute · F fullscreen · T theater · C captions."],
+  audioTrack: ["Faixa de áudio","Audio track"],
+  subtitlesCC: ["Legendas/CC","Subtitles/CC"],
+  subtitlesOff: ["Desativado","Off"],
+  qualityLabel: ["Qualidade","Quality"],
+  moreLanguages: ["Baixar outros idiomas","Download more languages"],
+  keyboardShortcuts: ["Atalhos do teclado","Keyboard shortcuts"],
+  autoplayOn: ["A reprodução automática está ativada","Autoplay is on"],
+  autoplayOff: ["A reprodução automática está desativada","Autoplay is off"],
+  scPlay: ["Reproduzir ou pausar","Play or pause"],
+  scSeek5: ["Voltar ou avançar 5 s","Back or forward 5 s"],
+  scSeek10: ["Voltar ou avançar 10 s","Back or forward 10 s"],
+  scSpeed: ["Diminuir ou aumentar a velocidade","Decrease or increase speed"],
+  scNormal: ["Velocidade normal","Normal speed"],
+  scMute: ["Ativar ou desativar o som","Mute or unmute"],
+  scFullscreen: ["Tela cheia","Fullscreen"],
+  scTheater: ["Modo cinema","Theater mode"],
+  scCaptions: ["Legendas","Captions"],
   sourceConflict: ["Idioma no arquivo","Language in file"],
   sourceReported: ["YouTube informa","YouTube reports"],
   languageReported: ["Idioma informado pelo YouTube.","Language reported by YouTube."],
@@ -400,9 +415,17 @@ const paths = {
   eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff:'<path d="m3 3 18 18M10 5a12 12 0 0 1 12 7 17 17 0 0 1-3 4M6 6a17 17 0 0 0-4 6s4 7 10 7a14 14 0 0 0 5-1M10 10a3 3 0 0 0 4 4"/>',
   play:'<path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/>',
-  pause:'<path d="M9 5v14M15 5v14" stroke-width="3"/>',
-  volume:'<path d="M4 10v4h3l5 4V6l-5 4H4z"/><path d="M16 9a5 5 0 0 1 0 6m2-8a8 8 0 0 1 0 10"/>',
-  mute:'<path d="M4 10v4h3l5 4V6l-5 4H4zM16 9l5 6m0-6-5 6"/>',
+  pause:'<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>',
+  volume:'<path d="M3 9.5v5h3.5L11 19V5L6.5 9.5z" fill="currentColor" stroke="none"/><path d="M15 9a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11"/>',
+  mute:'<path d="M3 9.5v5h3.5L11 19V5L6.5 9.5z" fill="currentColor" stroke="none"/><path d="m15 9.5 5 5m0-5-5 5"/>',
+  subtitles:'<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 11h3m2 0h5M7 15h6m2 0h2"/>',
+  check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  chevronRight:'<path d="m9.5 6 6 6-6 6"/>',
+  chevronLeft:'<path d="m14.5 6-6 6 6 6"/>',
+  speed:'<path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="m12 17 4.5-5.5"/>',
+  audioTrack:'<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+  quality:'<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  keyboard:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/>',
   fullscreen:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
   exitFullscreen:'<path d="M8 3v5H3m13-5v5h5M3 16h5v5m13-5h-5v5"/>',
   library:'<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -1513,6 +1536,8 @@ function watch(item, initialJobs=[], autoplay=false) {
   let playbackRate = playbackRates.includes(storedRate) ? storedRate : 1;
   const playbackRateLabel = rate => rate===1 ? `${t("normalSpeed")} (1×)`
     : `${new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(rate)}×`;
+  const speedSummary = rate => rate===1 ? t("normalSpeed") : playbackRateLabel(rate);
+  const menuHeader = title => `<button type="button" class="menu-back" data-menu-back>${icon("chevronLeft")}<span>${title}</span></button>`;
   if (item.is_new) api(`/videos/${item.id}/opened`,"POST",{}).catch(error=>flash(t(error.message)));
   const chapters = (item.chapters||[]).map(c=>btn("seek",`${duration(c.start_time)||"0:00"} · ${c.title}`,"","",Number(c.start_time))).join(" ");
   const theater = (localStorage.getItem("gridtube.theater") ?? localStorage.getItem("untube.theater")) === "true";
@@ -1527,38 +1552,65 @@ function watch(item, initialJobs=[], autoplay=false) {
           <input id="player-seek" class="player-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="${t("seekPosition")}">
           <div class="player-controls-row">
             <div class="player-control-group player-controls-left">
-              <button type="button" id="player-play" class="player-control" aria-label="${t("play")}" title="${t("play")}">${icon("play")}</button>
-              <button type="button" id="player-volume-toggle" class="player-control" aria-label="${t("unmute")}" title="${t("unmute")}">${icon("volume")}</button>
-              <input id="player-volume" class="player-volume" type="range" min="0" max="1" value="1" step="0.05" aria-label="${t("volume")}">
-              <span id="player-time" class="player-time">0:00 / --:--</span>
+              <button type="button" id="player-play" class="player-control player-pill" aria-label="${t("play")}" title="${t("play")}">${icon("play")}</button>
+              <div class="player-volume-group player-pill">
+                <button type="button" id="player-volume-toggle" class="player-control" aria-label="${t("unmute")}" title="${t("unmute")}">${icon("volume")}</button>
+                <input id="player-volume" class="player-volume" type="range" min="0" max="1" value="1" step="0.05" aria-label="${t("volume")}">
+              </div>
+              <span id="player-time" class="player-time player-pill">0:00 / --:--</span>
             </div>
-            <div class="player-control-group player-controls-right">
-              <button type="button" id="captions-toggle" class="player-control captions-control" aria-label="${t("captions")}" title="${t("captions")}" aria-pressed="false" disabled><span aria-hidden="true">CC</span></button>
-          <details class="track-settings" id="track-settings">
-            <summary aria-label="${t("playerSettings")}" title="${t("playerSettings")}">
-              ${icon("gear")}<span class="player-quality" id="player-quality" hidden aria-hidden="true"></span>
-            </summary>
-            <section class="track-settings-panel" aria-label="${t("playerSettings")}">
-              <h2>${t("playerSettings")}</h2>
-              <details class="playback-speed-menu" id="playback-speed-menu">
-                <summary><span>${t("playbackSpeed")}</span><span class="playback-speed-value" id="playback-speed-value">${playbackRateLabel(playbackRate)} <span aria-hidden="true">›</span></span></summary>
-                <div class="playback-speed-options" role="group" aria-label="${t("playbackSpeed")}">${playbackRates.map(rate=>
-                  `<button type="button" data-playback-rate="${rate}" aria-pressed="${rate===playbackRate}">${playbackRateLabel(rate)}</button>`).join("")}</div>
+            <div class="player-control-group player-controls-right player-pill">
+              ${history.state?.playlistScope?`<button type="button" id="autoplay-toggle" class="player-control autoplay-control" data-action="toggleAutoAdvance" role="switch" aria-checked="${autoAdvance}" aria-label="${t(autoAdvance?"autoplayOn":"autoplayOff")}" title="${t(autoAdvance?"autoplayOn":"autoplayOff")}"><span class="autoplay-switch" aria-hidden="true"><span>${icon(autoAdvance?"play":"pause")}</span></span></button>`:""}
+              <button type="button" id="captions-toggle" class="player-control captions-control" aria-label="${t("captions")}" title="${t("captions")}" aria-pressed="false" disabled>${icon("subtitles")}</button>
+              <details class="track-settings" id="track-settings">
+                <summary class="player-control" aria-label="${t("playerSettings")}" title="${t("playerSettings")}">
+                  ${icon("gear")}<span class="player-quality" id="player-quality" hidden aria-hidden="true"></span>
+                </summary>
+                <section class="track-settings-panel" aria-label="${t("playerSettings")}">
+                  <div class="settings-view" data-view="main" role="menu">
+                    <button type="button" class="menu-row" id="theater-mode" role="menuitemcheckbox" aria-checked="${theater}" aria-pressed="${theater}">
+                      <span class="menu-icon">${icon("theater")}</span><span class="menu-label">${t("theater")}</span><span class="menu-switch" aria-hidden="true"></span></button>
+                    <button type="button" class="menu-row" data-menu-open="audio" role="menuitem">
+                      <span class="menu-icon">${icon("audioTrack")}</span><span class="menu-label">${t("audioTrack")}</span><span class="menu-value" id="audio-value"></span><span class="menu-chevron">${icon("chevronRight")}</span></button>
+                    <button type="button" class="menu-row" data-menu-open="subtitles" role="menuitem">
+                      <span class="menu-icon">${icon("subtitles")}</span><span class="menu-label">${t("subtitlesCC")}</span><span class="menu-value" id="subtitle-value"></span><span class="menu-chevron">${icon("chevronRight")}</span></button>
+                    <button type="button" class="menu-row" data-menu-open="speed" role="menuitem">
+                      <span class="menu-icon">${icon("speed")}</span><span class="menu-label">${t("playbackSpeed")}</span><span class="menu-value" id="playback-speed-value">${speedSummary(playbackRate)}</span><span class="menu-chevron">${icon("chevronRight")}</span></button>
+                    <div class="menu-row menu-static" id="quality-row" hidden>
+                      <span class="menu-icon">${icon("quality")}</span><span class="menu-label">${t("qualityLabel")}</span><span class="menu-value" id="quality-value"></span></div>
+                    <button type="button" class="menu-row" data-menu-open="tracks" role="menuitem">
+                      <span class="menu-icon">${icon("download")}</span><span class="menu-label">${t("moreLanguages")}</span><span class="menu-value menu-alert" id="tracks-value"></span><span class="menu-chevron">${icon("chevronRight")}</span></button>
+                    <button type="button" class="menu-row" data-menu-open="shortcuts" role="menuitem">
+                      <span class="menu-icon">${icon("keyboard")}</span><span class="menu-label">${t("keyboardShortcuts")}</span><span class="menu-chevron">${icon("chevronRight")}</span></button>
+                  </div>
+                  <div class="settings-view" data-view="audio" hidden>
+                    ${menuHeader(t("audioTrack"))}<div id="audio-options" role="menu"></div>
+                    <p id="audio-provenance" class="menu-note" hidden></p>
+                    <p id="audio-fallback" class="menu-note" hidden>${t("audioFallback")}</p>
+                  </div>
+                  <div class="settings-view" data-view="subtitles" hidden>
+                    ${menuHeader(t("subtitlesCC"))}<div id="subtitle-options" role="menu"></div>
+                  </div>
+                  <div class="settings-view" data-view="speed" hidden>
+                    ${menuHeader(t("playbackSpeed"))}
+                    <div class="playback-speed-options" id="playback-speed-options" role="menu">${playbackRates.map(rate=>
+                      `<button type="button" class="menu-option" role="menuitemradio" data-playback-rate="${rate}" aria-pressed="${rate===playbackRate}" aria-checked="${rate===playbackRate}"><span class="menu-check">${icon("check")}</span><span>${playbackRateLabel(rate)}</span></button>`).join("")}</div>
+                  </div>
+                  <div class="settings-view" data-view="tracks" hidden>
+                    ${menuHeader(t("moreLanguages"))}
+                    <div class="menu-section"><button id="discover-tracks" type="button">${t("loadTracks")}</button>
+                      <p id="discovery-status" class="menu-note" role="status"></p>
+                      <div id="offered-tracks"></div>
+                      <div id="track-jobs" aria-live="polite"></div></div>
+                  </div>
+                  <div class="settings-view" data-view="shortcuts" hidden>
+                    ${menuHeader(t("keyboardShortcuts"))}
+                    <dl class="menu-shortcuts">${[["Espaço / K","Space / K","scPlay"],["← / →","← / →","scSeek5"],["J / L","J / L","scSeek10"],
+                      ["Shift + &lt; / &gt;","Shift + &lt; / &gt;","scSpeed"],["R","R","scNormal"],["M","M","scMute"],["F","F","scFullscreen"],
+                      ["T","T","scTheater"],["C","C","scCaptions"]].map(([pt,en,key])=>`<div><dt><kbd>${locale==="en"?en:pt}</kbd></dt><dd>${t(key)}</dd></div>`).join("")}</dl>
+                  </div>
+                </section>
               </details>
-              <button class="player-setting-row" type="button" id="theater-mode" aria-pressed="${theater}">
-                <span>${icon("theater")} ${t("theater")}</span><span class="theater-switch" aria-hidden="true"></span></button>
-              <p class="player-shortcuts note">${t("playerShortcuts")}</p>
-              <div class="cols" id="saved-tracks"></div>
-              <p id="audio-provenance" class="note" hidden></p>
-              <p id="audio-fallback" class="note" hidden>${t("audioFallback")}</p>
-              <details id="watch-track-panel"><summary>${t("moreTracks")}</summary>
-                <div class="stack"><button id="discover-tracks" type="button">${t("loadTracks")}</button>
-                <p id="discovery-status" class="note" role="status"></p>
-                <div id="offered-tracks"></div></div>
-              </details>
-              <div id="track-jobs" aria-live="polite"></div>
-            </section>
-          </details>
               <button type="button" id="theater-toggle" class="player-control" aria-label="${t("theater")}" title="${t("theater")}" aria-pressed="${theater}">${icon("theater")}</button>
               <button type="button" id="fullscreen-toggle" class="player-control" aria-label="${t("fullscreen")}" title="${t("fullscreen")}">${icon("fullscreen")}</button>
             </div>
@@ -1586,14 +1638,25 @@ function watch(item, initialJobs=[], autoplay=false) {
   const player = get("player");
   const playerFrame = player.closest(".watch-frame");
   const endpoint = `/videos/${item.id}/tracks`;
-  const saved = get("saved-tracks");
   const settingsMenu = get("track-settings");
   const settingsButton = settingsMenu.querySelector("summary");
+  const settingsPanel = settingsMenu.querySelector(".track-settings-panel");
+  const audioOptions = get("audio-options"), subtitleOptions = get("subtitle-options");
   const playToggle=get("player-play"), volumeToggle=get("player-volume-toggle"), volumeControl=get("player-volume");
   const seekControl=get("player-seek"), playerTime=get("player-time"), captionsToggle=get("captions-toggle");
   const theaterToggle=get("theater-toggle"), fullscreenToggle=get("fullscreen-toggle");
-  const speedMenu = get("playback-speed-menu");
   const speedValue = get("playback-speed-value");
+  let settingsView = "main";
+  const showSettingsView = (name, focus=true) => {
+    const previous = settingsView;
+    settingsView = name;
+    for (const view of settingsPanel.querySelectorAll(".settings-view")) view.hidden = view.dataset.view!==name;
+    if (!focus) return;
+    const target = name==="main"
+      ? settingsPanel.querySelector(`[data-menu-open="${previous}"]`) || settingsPanel.querySelector(".menu-row")
+      : settingsPanel.querySelector(`[data-view="${name}"] [aria-checked="true"]`) || settingsPanel.querySelector(`[data-view="${name}"] .menu-back`);
+    target?.focus({preventScroll:true});
+  };
   const description = get("watch-description");
   let video = item, jobs = initialJobs, offered = null;
   let audio = "", subtitle = "", signature = "", trackSignature = "", availableSignature = "";
@@ -1610,7 +1673,10 @@ function watch(item, initialJobs=[], autoplay=false) {
     clearTimeout(controlsTimer);
     playerFrame.classList.add("controls-visible");
   };
-  const onSettingsToggle=()=>settingsMenu.open?pinPlayerControls():showPlayerControls();
+  const onSettingsToggle=()=>{
+    if (settingsMenu.open) pinPlayerControls();
+    else { showSettingsView("main",false); showPlayerControls(); }
+  };
   const onPlaybackPlaying=showPlayerControls;
   const onPlaybackStopped=pinPlayerControls;
   const onVideoSurfaceClick=event=>{
@@ -1634,19 +1700,15 @@ function watch(item, initialJobs=[], autoplay=false) {
     playbackRate = rate;
     player.playbackRate = rate;
     localStorage.setItem("gridtube.playbackRate",String(rate));
-    speedValue.firstChild.textContent = `${playbackRateLabel(rate)} `;
-    for (const button of speedMenu.querySelectorAll("[data-playback-rate]"))
-      button.setAttribute("aria-pressed",String(Number(button.dataset.playbackRate)===rate));
+    speedValue.textContent = speedSummary(rate);
+    for (const button of settingsPanel.querySelectorAll("[data-playback-rate]")) {
+      const selected = String(Number(button.dataset.playbackRate)===rate);
+      button.setAttribute("aria-pressed",selected);
+      button.setAttribute("aria-checked",selected);
+    }
     if (announce) flash(`${t("playbackSpeed")}: ${playbackRateLabel(rate)}`);
   }
   player.playbackRate = playbackRate;
-  speedMenu.onclick = event=>{
-    const button=event.target.closest("[data-playback-rate]");
-    if (!button) return;
-    setPlaybackRate(Number(button.dataset.playbackRate));
-    speedMenu.open=false;
-    speedMenu.querySelector("summary").focus();
-  };
 
   const active = () => !closed && get("player") === player;
   const videoUrl = () => audio
@@ -1719,21 +1781,18 @@ function watch(item, initialJobs=[], autoplay=false) {
       track.addCue(centered);
     }
   };
+  const subtitleCodes = () => Object.keys(video.subtitles||{});
   const syncCaptionsButton = () => {
-    const choice=saved.querySelector('[name="watchSubtitles"]');
-    const available=choice?[...choice.options].filter(option=>option.value):[];
+    const available=subtitleCodes();
     captionsToggle.disabled=!available.length;
-    captionsToggle.setAttribute("aria-pressed",String(Boolean(subtitle&&available.some(option=>option.value===subtitle))));
+    captionsToggle.setAttribute("aria-pressed",String(Boolean(subtitle&&available.includes(subtitle))));
   };
   const toggleCaptions = () => {
-    const choice=saved.querySelector('[name="watchSubtitles"]');
-    if (!choice) return;
-    const available=[...choice.options].find(option=>option.value);
-    const next=subtitle?"":available?.value;
+    const next=subtitle?"":subtitleCodes()[0];
     if (next===undefined) return;
-    choice.value=next;
     subtitle=next;
     setSubtitle();
+    renderChoices();
   };
   const setSubtitle = () => {
     for (const node of player.querySelectorAll("track")) {
@@ -1766,9 +1825,8 @@ function watch(item, initialJobs=[], autoplay=false) {
       return;
     }
     flash(t("playbackError"));
-    saved.querySelector("[name=watchAudio]").value = "";
-    saved.querySelector('[data-remove-track][data-kind="audio"]').hidden = true;
     changeAudio("");
+    renderChoices();
   };
   player.ontimeupdate = ()=>{if(Math.abs(player.currentTime-last)>=10) update(player.currentTime);};
   player.onseeked = ()=>update(player.currentTime);
@@ -1790,6 +1848,20 @@ function watch(item, initialJobs=[], autoplay=false) {
     const {kind,code} = button.dataset;
     await api(`${endpoint}/${kind}/${encodeURIComponent(code)}`,"DELETE",{saved:savedTrack});
     await poll();
+  }
+
+  const choiceRow = (kind, code, label, selected, removable) => `<div class="menu-choice">
+      <button type="button" class="menu-option" role="menuitemradio" data-${kind}-choice="${esc(code)}" aria-checked="${selected}"><span class="menu-check">${icon("check")}</span><span>${esc(label)}</span></button>
+      ${removable?trackTrash(kind,code,true):""}</div>`;
+  function renderChoices() {
+    const audioTracks = video.audio_tracks || {};
+    const subtitles = video.subtitles || {};
+    audioOptions.innerHTML = [["",t("originalSaved")],...Object.keys(audioTracks).map(tag=>[tag,languageName(tag)])]
+      .map(([code,label])=>choiceRow("audio",code,label,code===audio,Boolean(code))).join("");
+    subtitleOptions.innerHTML = [["",t("subtitlesOff")],...Object.keys(subtitles).map(tag=>[tag,languageName(tag)])]
+      .map(([code,label])=>choiceRow("subtitle",code,label,code===subtitle,Boolean(code))).join("");
+    get("audio-value").textContent = audio ? languageName(audio) : t("originalSaved");
+    get("subtitle-value").textContent = subtitle ? languageName(subtitle) : t("subtitlesOff");
   }
 
   function render() {
@@ -1835,6 +1907,12 @@ function watch(item, initialJobs=[], autoplay=false) {
     const qualityBadge=get("player-quality");
     qualityBadge.textContent=quality;
     qualityBadge.hidden=!quality;
+    get("quality-row").hidden=!resolution;
+    get("quality-value").textContent=resolution?`${resolution}p${quality?` ${quality}`:""}`:"";
+    const tracksValue=get("tracks-value");
+    tracksValue.textContent=failed?"!":"";
+    tracksValue.title=failed?t("trackAttention"):"";
+    tracksValue.hidden=!failed;
     settingsButton.setAttribute("aria-label",failed ? `${t("playerSettings")} · ${t("trackAttention")}` : t("playerSettings"));
     const audioTracks = video.audio_tracks || {};
     const subtitles = video.subtitles || {};
@@ -1843,11 +1921,7 @@ function watch(item, initialJobs=[], autoplay=false) {
       signature = newSignature;
       if (audio && !audioTracks[audio]) changeAudio("");
       if (subtitle && !subtitles[subtitle]) subtitle = "";
-      saved.innerHTML = `<div class="saved-track">${select("watchAudio",t("watchAudio"),
-        [["",t("originalSaved")],
-         ...Object.keys(audioTracks).map(tag=>[tag,languageName(tag)])],audio)}${trackTrash("audio",audio,true)}</div>
-        <div class="saved-track">${select("watchSubtitles",t("watchSubtitles"),
-          [["",t("none")],...Object.keys(subtitles).map(tag=>[tag,languageName(tag)])],subtitle)}${trackTrash("subtitle",subtitle,true)}</div>`;
+      renderChoices();
       for (const node of player.querySelectorAll("track")) {
         if (!subtitles[node.srclang]) node.remove();
       }
@@ -1932,22 +2006,31 @@ function watch(item, initialJobs=[], autoplay=false) {
     } catch(error) { status.textContent=t(error.message); }
     finally {button.disabled=false;}
   };
-  saved.onchange = event=>{
-    const input = event.target;
-    const button = input.closest(".saved-track").querySelector("[data-remove-track]");
-    button.dataset.code = input.value;
-    button.hidden = !input.value;
-    if (input.name === "watchAudio") changeAudio(input.value);
-    else { subtitle = input.value; setSubtitle(); }
-  };
-  saved.onclick = async event=>{
-    const button = event.target.closest("[data-remove-track]");
-    if (!button) return;
-    button.disabled = true;
-    try { await deleteTrack(button,true); }
+  settingsPanel.addEventListener("click", async event=>{
+    const opener = event.target.closest("[data-menu-open]");
+    // Move focus only for keyboard activation (detail 0), so pointer use shows no focus ring.
+    const keyboard = event.detail===0;
+    if (opener) { showSettingsView(opener.dataset.menuOpen,keyboard); return; }
+    if (event.target.closest("[data-menu-back]")) { showSettingsView("main",keyboard); return; }
+    const rate = event.target.closest("[data-playback-rate]");
+    if (rate) { setPlaybackRate(Number(rate.dataset.playbackRate)); showSettingsView("main",keyboard); return; }
+    const audioChoice = event.target.closest("[data-audio-choice]");
+    if (audioChoice) {
+      if (audioChoice.dataset.audioChoice!==audio) changeAudio(audioChoice.dataset.audioChoice);
+      renderChoices(); showSettingsView("main",keyboard); return;
+    }
+    const subtitleChoice = event.target.closest("[data-subtitle-choice]");
+    if (subtitleChoice) {
+      subtitle = subtitleChoice.dataset.subtitleChoice; setSubtitle();
+      renderChoices(); showSettingsView("main",keyboard); return;
+    }
+    const trash = event.target.closest(".menu-choice [data-remove-track]");
+    if (!trash) return;
+    trash.disabled = true;
+    try { await deleteTrack(trash,true); }
     catch (error) { flash(t(error.message)); }
-    finally { button.disabled = false; }
-  };
+    finally { trash.disabled = false; }
+  });
   get("track-jobs").onclick = async event=>{
     const button=event.target.closest("[data-code]");
     if(!button) return;
@@ -1965,6 +2048,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     app.querySelector(".shell").classList.toggle("cinema",enabled);
     localStorage.setItem("gridtube.theater",String(enabled));
     get("theater-mode").setAttribute("aria-pressed",String(enabled));
+    get("theater-mode").setAttribute("aria-checked",String(enabled));
     theaterToggle.setAttribute("aria-pressed",String(enabled));
   }
   get("theater-mode").onclick = toggleTheater;
@@ -2004,7 +2088,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     else if (playerFrame.requestFullscreen) playerFrame.requestFullscreen().catch(()=>{});
     else if (player.webkitEnterFullscreen) player.webkitEnterFullscreen();
   };
-  for (const event of ["play","playing","pause","ended","timeupdate","durationchange","loadedmetadata","volumechange","seeking","seeked"])
+  for (const event of ["play","playing","pause","ended","timeupdate","durationchange","loadedmetadata","volumechange","seeking","seeked","progress"])
     player.addEventListener(event,syncPlayerControls);
   document.addEventListener("fullscreenchange",syncPlayerControls);
   document.addEventListener("webkitfullscreenchange",syncPlayerControls);
@@ -2016,16 +2100,13 @@ function watch(item, initialJobs=[], autoplay=false) {
   };
 
   function closeSettings(event) {
-    if (settingsMenu.open && !settingsMenu.contains(event.target)) {
-      speedMenu.open=false;
-      settingsMenu.open = false;
-    }
+    // The path survives menu rows being re-rendered by the click that opened them.
+    if (settingsMenu.open && !event.composedPath().includes(settingsMenu)) settingsMenu.open = false;
   }
   document.addEventListener("click",closeSettings);
   function activateShortcut(event) {
-    if (event.key==="Escape" && speedMenu.open && !modal.open) {
-      speedMenu.open=false;
-      speedMenu.querySelector("summary").focus();
+    if (event.key==="Escape" && settingsMenu.open && settingsView!=="main" && !modal.open) {
+      showSettingsView("main");
       event.preventDefault();
       return;
     }
@@ -2092,7 +2173,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     settingsMenu.removeEventListener("toggle",onSettingsToggle);
     player.removeEventListener("playing",onPlaybackPlaying);
     for (const event of ["pause","ended","waiting","stalled"]) player.removeEventListener(event,onPlaybackStopped);
-    for (const event of ["play","playing","pause","ended","timeupdate","durationchange","loadedmetadata","volumechange","seeking","seeked"])
+    for (const event of ["play","playing","pause","ended","timeupdate","durationchange","loadedmetadata","volumechange","seeking","seeked","progress"])
       player.removeEventListener(event,syncPlayerControls);
     document.removeEventListener("fullscreenchange",syncPlayerControls);
     document.removeEventListener("webkitfullscreenchange",syncPlayerControls);
@@ -2204,6 +2285,15 @@ async function confirmBulkRemove(kind, id) {
   };
 }
 
+function syncAutoplayToggle() {
+  const toggle = get("autoplay-toggle");
+  if (!toggle) return;
+  const label = t(autoAdvance?"autoplayOn":"autoplayOff");
+  toggle.setAttribute("aria-checked",String(autoAdvance));
+  toggle.setAttribute("aria-label",label);
+  toggle.title = label;
+  toggle.querySelector(".autoplay-switch span").innerHTML = icon(autoAdvance?"play":"pause");
+}
 async function act(action,value) {
   const item = watchVideo?.id===value ? watchVideo : displayed.find(v=>v.id===value);
   switch (action) {
@@ -2264,6 +2354,7 @@ async function act(action,value) {
     case "toggleAutoAdvance":
       autoAdvance=!autoAdvance;
       localStorage.setItem("gridtube.autoAdvance",String(autoAdvance));
+      syncAutoplayToggle();
       if (get("player") && watchVideo) loadNext(watchVideo,get("player")).catch(error=>flash(t(error.message)));
       break;
     case "settingsTab": settingsTab(value);break;
