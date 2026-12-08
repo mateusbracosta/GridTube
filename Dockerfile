@@ -1,5 +1,5 @@
-FROM node:24-bookworm-slim AS javascript
-FROM python:3.12-slim-bookworm
+FROM node:26.14.0-trixie-slim AS javascript
+FROM python:3.14.10-slim-trixie
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
     && rm -rf /var/lib/apt/lists/*

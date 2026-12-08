@@ -2,6 +2,7 @@ import io
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,7 +95,7 @@ class BackupRestoreTests(unittest.TestCase):
                                     data={"backup": (io.BytesIO(legacy), "legacy.jsonl")})
         self.assertEqual(response.status_code, 200, response.json)
         token = response.json["token"]
-        with sqlite3.connect(self.archive.backup_candidate(token)) as db:
+        with closing(sqlite3.connect(self.archive.backup_candidate(token))) as db, db:
             self.assertEqual(db.execute("SELECT normal_seconds FROM watch_time WHERE day='2026-11-26'").fetchone()[0], 1250)
 
     def test_unrelated_restore_token_is_never_reported_as_success(self):
@@ -137,7 +138,7 @@ class BackupRestoreTests(unittest.TestCase):
         self.backup = b"".join((json.dumps(row)+"\n").encode() for row in rows
                                if row.get("table") not in catalog_backup.STYLE_TABLES | {"watch_time", "watch_video_day"})
         token = self.prepare_restore()
-        with sqlite3.connect(self.archive.backup_candidate(token)) as db:
+        with closing(sqlite3.connect(self.archive.backup_candidate(token))) as db, db:
             db.execute("DROP TABLE channel_style")
             db.execute("DROP TABLE playlist_style")
         self.client.put(f"/api/playlists/{self.playlist}/appearance",

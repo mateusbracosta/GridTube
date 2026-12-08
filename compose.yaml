@@ -2,7 +2,7 @@ name: gridtube
 
 services:
   gridtube:
-    image: gridtube:0.7.34
+    image: gridtube:0.7.35
     build: .
     ports:
       - "${GRIDTUBE_BIND:-${UNTUBE_BIND:-127.0.0.1}}:${GRIDTUBE_PORT:-${UNTUBE_PORT:-3987}}:8080"
@@ -12,12 +12,22 @@ services:
       GRIDTUBE_RESTART_IN_DOCKER: "1"
       GRIDTUBE_PLAYBACK_CACHE_MIB: "${GRIDTUBE_PLAYBACK_CACHE_MIB:-4096}"
       GRIDTUBE_API_KEY: "${GRIDTUBE_API_KEY:-}"
+      GRIDTUBE_ALLOWED_HOSTS: "${GRIDTUBE_ALLOWED_HOSTS:-}"
     volumes:
       - ./data:/data
       - type: bind
         source: "${GRIDTUBE_ARCHIVE_PATH:-./archive}"
         target: /archive
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - FSETID
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).close()"]
       interval: 30s

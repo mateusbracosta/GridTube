@@ -1,12 +1,15 @@
 import hashlib
 import base64
 import hmac
+import ipaddress
 import json
 import logging
 import math
+import mimetypes
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import stat
 import tempfile
@@ -21,12 +24,43 @@ from pathlib import Path
 from urllib.parse import quote
 
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, HTTPException
 
 import collector
 import catalog_backup
 import dependencies
 import playlist_files
+
+
+# Register media types explicitly so subtitles and sidecars are never served as octet-stream.
+for _type, _suffix in (("text/vtt", ".vtt"), ("audio/mp4", ".m4a"), ("video/webm", ".webm"),
+                       ("video/mp4", ".mp4"), ("image/webp", ".webp"), ("image/avif", ".avif")):
+    mimetypes.add_type(_type, _suffix)
+LOCAL_HOST_SUFFIXES = (".localhost", ".local", ".lan", ".home.arpa", ".internal")
+
+
+def configured_hosts(value):
+    return {item.strip().lower().rstrip(".") for item in (value or "").split(",") if item.strip()}
+
+
+def host_allowed(host, extra):
+    """Accept addresses and local names; public names must be listed to block DNS rebinding."""
+    if "*" in extra:
+        return True
+    name = (host or "").strip().lower()
+    if name.startswith("["):
+        name = name[1:name.find("]")] if "]" in name else name
+    elif name.count(":") == 1:
+        name = name.rsplit(":", 1)[0]
+    name = name.rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    if name == "localhost" or "." not in name or name.endswith(LOCAL_HOST_SUFFIXES):
+        return True
+    return name in extra or any(item.startswith(".") and name.endswith(item) for item in extra)
 
 
 def requested_profile_locale():
@@ -359,6 +393,7 @@ class Archive:
         db.create_function("fold", 1, str.casefold, deterministic=True)
         db.create_function("title_key", 1, collector.title_key, deterministic=True)
         db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=NORMAL")
         try:
             with db:
                 yield db
@@ -1204,6 +1239,8 @@ class Archive:
             try:
                 self.remove_video(video_id, True)
                 removed += 1
+            except HTTPException:
+                continue
             except (ValueError, OSError) as exc:
                 with self.db() as db:
                     system_event(db, "library", "retention_failed", f"{video_id} · {exc}", "error")
@@ -1796,6 +1833,23 @@ def create_app(data=None, root=None, workers=True):
     archive = Archive(data or os.environ.get("DATA_DIR", "./data"),
                       root or os.environ.get("ARCHIVE_DIR", "./archive"))
     api_key = os.environ.get("GRIDTUBE_API_KEY", "").strip()
+    extra_hosts = configured_hosts(os.environ.get("GRIDTUBE_ALLOWED_HOSTS"))
+    if not api_key:
+        # Without credentials, a rebound public name could reach a local instance from any page.
+        @app.before_request
+        def require_known_host():
+            if request.path != "/healthz" and not host_allowed(request.host, extra_hosts):
+                return Response("Unknown host. Add it to GRIDTUBE_ALLOWED_HOSTS.", 400,
+                                {"Cache-Control": "no-store"}, mimetype="text/plain")
+
+    @app.after_request
+    def security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
     if api_key:
         @app.before_request
         def require_api_key():
@@ -1921,7 +1975,7 @@ def create_app(data=None, root=None, workers=True):
             if parsed.strftime("%Y-%m-%d") != value:
                 raise ValueError("invalid_statistics_period")
         today, week, month = dates
-        if not month <= week <= today:
+        if not (week <= today and month <= today):
             raise ValueError("invalid_statistics_period")
         with archive.db() as db:
             row = db.execute("""SELECT
@@ -2195,17 +2249,12 @@ def create_app(data=None, root=None, workers=True):
                                              preferences(data.get("overrides", {}), partial=True),
                                              bool(source and data.get("auto") is True),
                                              checked_rule(data.get("title_filter", "")))
-            tags = data.get("tags", [])
-            if not isinstance(tags, list) or len(tags) > 30 or any(not isinstance(tag, str) or not tag.strip() or len(tag.strip()) > 32 for tag in tags):
-                raise ValueError("invalid_tags")
-            db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(sorted({tag.strip() for tag in tags}, key=str.casefold)), channel["id"]))
+            db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(checked_tags(data.get("tags", []))), channel["id"]))
             if not source and "appearance" in data:
                 save_collection_appearance(db, "channel_style", channel["id"], data["appearance"])
             if data.get("description"):
-                description = data["description"]
-                if not isinstance(description, str) or len(description) > 5000:
-                    raise ValueError("invalid_description")
-                db.execute("INSERT INTO channel_description VALUES (?,?)", (channel["id"], description.strip()))
+                db.execute("INSERT INTO channel_description VALUES (?,?)",
+                           (channel["id"], checked_description(data["description"])))
             prefs = archive.effective(db, channel)
             queued = blocked = 0
             for item in dict.fromkeys(selected):
@@ -2225,10 +2274,7 @@ def create_app(data=None, root=None, workers=True):
         with archive.files_lock, archive.db() as db:
             channel = archive.channel(db, channel_id)
             if "tags" in data:
-                tags = data["tags"]
-                if not isinstance(tags, list) or len(tags) > 30 or any(not isinstance(tag, str) or not tag.strip() or len(tag.strip()) > 32 for tag in tags):
-                    raise ValueError("invalid_tags")
-                db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(sorted({tag.strip() for tag in tags}, key=str.casefold)), channel_id))
+                db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(checked_tags(data["tags"])), channel_id))
             auto = int(bool(channel["source"]) and data.get("auto") is True)
             db.execute("""UPDATE channel SET name=?,overrides=?,auto=?,
                           next_sync=CASE WHEN auto<>? THEN 0 ELSE next_sync END,
@@ -2239,11 +2285,8 @@ def create_app(data=None, root=None, workers=True):
                 db.execute("UPDATE channel SET title_filter=? WHERE id=?",
                            (checked_rule(data["title_filter"]), channel_id))
             if "description" in data:
-                description = data["description"]
-                if not isinstance(description, str) or len(description) > 5000:
-                    raise ValueError("invalid_description")
                 db.execute("""INSERT INTO channel_description VALUES (?,?) ON CONFLICT(channel_id)
-                    DO UPDATE SET description=excluded.description""", (channel_id, description.strip()))
+                    DO UPDATE SET description=excluded.description""", (channel_id, checked_description(data["description"])))
             if "source" in data:
                 source = collector.youtube_url(data["source"], "channel")[0] if data["source"] else None
                 if source != channel["source"]:
@@ -2679,6 +2722,9 @@ def create_app(data=None, root=None, workers=True):
     def add_to_playlist(playlist_id, video_id):
         with archive.files_lock:
             with archive.db() as db:
+                if (not db.execute("SELECT 1 FROM playlist WHERE id=?", (playlist_id,)).fetchone()
+                        or not db.execute("SELECT 1 FROM video WHERE id=?", (video_id,)).fetchone()):
+                    abort(404)
                 db.execute("INSERT OR IGNORE INTO playlist_item VALUES (?,?)", (playlist_id, video_id))
             archive.refresh_playlist_files([playlist_id])
         return jsonify(ok=True)
@@ -2715,4 +2761,6 @@ if __name__ == "__main__":
     from waitress import serve
 
     logging.basicConfig(level=logging.INFO)
+    # As PID 1 the default SIGTERM action is ignored; exit promptly on docker stop.
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     serve(create_app(), host="0.0.0.0", port=8080, threads=8)

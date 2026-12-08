@@ -145,5 +145,72 @@ class ReviewTests(unittest.TestCase):
             dependencies.probe(package.parent, "2026.1.3")
 
 
+    def test_unknown_public_host_is_rejected_without_credentials(self):
+        self.assertEqual(self.client.get("/api/state", headers={"Host": "rebind.example:3987"}).status_code, 400)
+        self.assertEqual(self.client.get("/healthz", headers={"Host": "rebind.example"}).status_code, 204)
+        for host in ("localhost:3987", "127.0.0.1:3987", "192.168.0.10", "[::1]:3987", "orangepi",
+                     "gridtube.local", "gridtube.home.arpa"):
+            with self.subTest(host=host):
+                self.assertEqual(self.client.get("/api/state", headers={"Host": host}).status_code, 200)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        with patch.dict(os.environ, {"GRIDTUBE_ALLOWED_HOSTS": "videos.example, .tail.example"}):
+            client = create_app(root / "data", root / "archive", workers=False).test_client()
+        for host, expected in (("videos.example", 200), ("box.tail.example", 200), ("other.example", 400)):
+            with self.subTest(host=host):
+                self.assertEqual(client.get("/api/state", headers={"Host": host}).status_code, expected)
+        with patch.dict(os.environ, {"GRIDTUBE_API_KEY": "long-test-key"}):
+            client = create_app(root / "data", root / "archive", workers=False).test_client()
+        valid = base64.b64encode(b"gridtube:long-test-key").decode()
+        self.assertEqual(client.get("/api/state", headers={"Host": "public.example",
+                                                           "Authorization": f"Basic {valid}"}).status_code, 200)
+
+    def test_responses_carry_browser_security_headers(self):
+        for path in ("/", "/api/state", "/static/app.js"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+                self.assertEqual(response.headers["Content-Security-Policy"], "frame-ancestors 'none'")
+                response.close()
+        folder = self.ready_video("fixture0001")
+        (folder / "main.en.vtt").write_text("WEBVTT" + chr(10), encoding="utf-8")
+        with self.archive.db() as db:
+            metadata = json.loads(db.execute("SELECT metadata FROM video WHERE id='fixture0001'").fetchone()[0])
+            metadata["subtitles"] = {"en": "main.en.vtt"}
+            db.execute("UPDATE video SET metadata=? WHERE id='fixture0001'", (json.dumps(metadata),))
+        with self.client.get("/media/fixture0001/main.en.vtt") as response:
+            self.assertEqual(response.mimetype, "text/vtt")
+
+    def test_adding_to_missing_playlist_or_video_is_not_found(self):
+        self.ready_video("fixture0001")
+        playlist = self.client.post("/api/playlists", json={"name": "Fixture"}).json["id"]
+        self.assertEqual(self.client.put("/api/playlists/0123456789/videos/fixture0001").status_code, 404)
+        self.assertEqual(self.client.put(f"/api/playlists/{playlist}/videos/fixture0009").status_code, 404)
+        self.assertEqual(self.client.put(f"/api/playlists/{playlist}/videos/fixture0001").status_code, 200)
+
+    def test_retention_skips_videos_removed_during_the_batch(self):
+        for video_id in ("fixture0001", "fixture0002"):
+            self.ready_video(video_id)
+        with self.archive.db() as db:
+            prefs = json.loads(db.execute("SELECT prefs FROM settings").fetchone()[0])
+            db.execute("UPDATE settings SET prefs=?", (json.dumps({**prefs, "auto_delete_days": 1}),))
+            db.execute("UPDATE video SET created=1")
+        original = self.archive.remove_video
+
+        def remove(video_id, disk):
+            if video_id == "fixture0001":
+                self.archive.remove_video_locked(video_id, False)
+                with self.archive.db() as db:
+                    db.execute("DELETE FROM video WHERE id=?", (video_id,))
+            return original(video_id, disk)
+
+        with patch.object(self.archive, "remove_video", side_effect=remove):
+            self.assertEqual(self.archive.expire_videos(), 1)
+        with self.archive.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM video WHERE id='fixture0002'").fetchone())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,6 +24,8 @@ docker compose up -d --build --wait
 
 Open [GridTube](http://localhost:3987). The default bind address is 127.0.0.1. To use it on a trusted local network, set `GRIDTUBE_BIND` to your host's LAN IP address. `GRIDTUBE_PORT` changes the host port. Optional HTTP Basic authentication protects the UI, API and media routes: set a long random `GRIDTUBE_API_KEY` in `.env`; the browser will request credentials (username `gridtube`, password the key). Keep the service behind a trusted network or VPN; use HTTPS through a reverse proxy outside the LAN. The proxy must overwrite `X-Forwarded-Proto` and `X-Forwarded-Host` with the public request values.
 
+Without `GRIDTUBE_API_KEY`, GridTube only answers requests addressed to an IP address, `localhost`, a single-label name or a local suffix (`.local`, `.lan`, `.home.arpa`, `.internal`, `.localhost`). This blocks DNS rebinding from websites. If you open it through another name, list it in `GRIDTUBE_ALLOWED_HOSTS` (comma-separated; a leading dot such as `.example.com` allows subdomains; `*` disables the check). Responses forbid framing and MIME sniffing. The Compose service drops Linux capabilities except file ownership and access overrides and enables `no-new-privileges`.
+
 Click the GridTube logo to return to the library from another screen. Clicking it while already in the library reloads the page. The red grid-and-play symbol is used in the app and its browser favicon.
 
 ### Choose a drive and folder for your videos

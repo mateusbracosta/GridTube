@@ -1,6 +1,7 @@
 import io
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -143,7 +144,7 @@ class ContentLibraryTests(unittest.TestCase):
 
     def test_existing_database_is_migrated_without_badging_old_downloads(self):
         self.add(1)
-        with sqlite3.connect(self.root / "data/library.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "data/library.sqlite")) as db, db:
             db.execute("ALTER TABLE video DROP COLUMN unopened_auto")
         restored = create_app(self.root / "data", self.root / "archive", workers=False).test_client()
         self.assertFalse(restored.get("/api/videos").json["videos"][0]["is_new"])

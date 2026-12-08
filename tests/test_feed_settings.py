@@ -1,6 +1,7 @@
 import io
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import time
 import unittest
@@ -199,7 +200,7 @@ class FeedSettingsTests(unittest.TestCase):
     def test_old_database_migrates_watched_without_changing_media(self):
         _, folder = self.add(1)
         playlist_id = self.client.post("/api/playlists", json={"name": "Legacy"}).json["id"]
-        with sqlite3.connect(self.root / "data/library.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "data/library.sqlite")) as db, db:
             db.execute("DROP INDEX video_watched_publication")
             db.execute("ALTER TABLE video DROP COLUMN watched")
             db.execute("ALTER TABLE playlist DROP COLUMN tags")

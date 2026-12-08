@@ -120,5 +120,13 @@ class WatchTimeStatisticsTests(unittest.TestCase):
         }).status_code, 404)
 
 
+    def test_week_starting_in_the_previous_month_is_accepted(self):
+        self.assertEqual(self.record("2026-11-30", 60).status_code, 200)
+        self.assertEqual(self.record("2026-12-01", 30).status_code, 200)
+        response = self.client.get("/api/statistics?today=2026-12-02&week=2026-11-30&month=2026-12-01")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.json["today"], response.json["week"], response.json["month"]), (0, 90, 30))
+
+
 if __name__ == "__main__":
     unittest.main()
