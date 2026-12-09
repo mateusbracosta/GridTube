@@ -164,6 +164,15 @@ CREATE TABLE IF NOT EXISTS playlist_entry (
     PRIMARY KEY(source,playlist_id,video_id)
 );
 CREATE INDEX IF NOT EXISTS playlist_entry_video ON playlist_entry(source,video_id);
+CREATE TABLE IF NOT EXISTS playlist_link (
+    playlist_id TEXT PRIMARY KEY REFERENCES playlist(id) ON DELETE CASCADE,
+    source TEXT NOT NULL, youtube_id TEXT NOT NULL, UNIQUE(source,youtube_id)
+);
+CREATE TRIGGER IF NOT EXISTS playlist_link_new_video AFTER INSERT ON video BEGIN
+    INSERT OR IGNORE INTO playlist_item (playlist_id,video_id)
+    SELECT l.playlist_id,NEW.id FROM playlist_link l
+    JOIN playlist_entry e ON e.source=l.source AND e.playlist_id=l.youtube_id WHERE e.video_id=NEW.id;
+END;
 CREATE INDEX IF NOT EXISTS playlist_item_video ON playlist_item(video_id,playlist_id);
 CREATE TABLE IF NOT EXISTS seen (
     channel_id TEXT NOT NULL REFERENCES channel(id) ON DELETE CASCADE, id TEXT NOT NULL,
@@ -274,6 +283,8 @@ def timestamp():
 
 
 # Waits added after YouTube's own retry time before a rate-limited subtitle is requested again.
+# YouTube playlists counted right after a channel's playlists are listed; the rest are counted when opened.
+PLAYLIST_AUTO_SCAN = 100
 TRACK_RETRY_DELAYS = (15 * 60, 60 * 60, 6 * 60 * 60, 24 * 60 * 60)
 
 
@@ -375,6 +386,8 @@ class Archive:
             if "playlists_state" not in {row["name"] for row in db.execute("PRAGMA table_info(scan)")}:
                 db.execute("ALTER TABLE scan ADD COLUMN playlists_state TEXT NOT NULL DEFAULT 'idle'")
                 db.execute("UPDATE scan SET state='stale' WHERE state='ready'")
+            if "cover" not in {row["name"] for row in db.execute("PRAGMA table_info(source_playlist)")}:
+                db.execute("ALTER TABLE source_playlist ADD COLUMN cover TEXT")
             db.execute("UPDATE scan SET playlists_state='idle' WHERE playlists_state='loading'")
             db.execute("UPDATE source_playlist SET state='idle' WHERE state='loading'")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(video)")}
@@ -792,14 +805,28 @@ class Archive:
                 db.execute("UPDATE scan SET state='error', error=? WHERE source=?", (str(exc)[-400:], source))
                 system_event(db, "catalog", "catalog_failed", exc, "error")
 
-    def discover_playlists(self, source):
+    def discover_playlists(self, source, rescan=False):
         try:
-            entries = list(dict.fromkeys(collector.channel_playlists(source)))
+            entries = list({key: (key, title, cover) for key, title, cover in collector.channel_playlists(source)}.values())
             with self.db() as db:
-                db.executemany("""INSERT INTO source_playlist (source,id,title,ordinal)
-                    VALUES (?,?,?,?) ON CONFLICT(source,id) DO UPDATE SET title=excluded.title,ordinal=excluded.ordinal""",
-                    [(source, key, title, index) for index, (key,title) in enumerate(entries)])
+                db.executemany("""INSERT INTO source_playlist (source,id,title,ordinal,cover)
+                    VALUES (?,?,?,?,?) ON CONFLICT(source,id) DO UPDATE SET
+                    title=excluded.title,ordinal=excluded.ordinal,cover=excluded.cover""",
+                    [(source, key, title, index, cover) for index, (key, title, cover) in enumerate(entries)])
+                listed = [key for key, _, _ in entries]
+                marks = ",".join("?" for _ in listed)
+                gone = f" AND playlist_id NOT IN ({marks})" if listed else ""
+                db.execute(f"DELETE FROM playlist_entry WHERE source=?{gone}", (source, *listed))
+                db.execute(f"DELETE FROM source_playlist WHERE source=?{gone.replace('playlist_id', 'id')}", (source, *listed))
+                states = "('idle','error','ready')" if rescan else "('idle')"
+                pending = [row["id"] for row in db.execute(
+                    f"SELECT id FROM source_playlist WHERE source=? AND state IN {states} ORDER BY ordinal LIMIT ?",
+                    (source, PLAYLIST_AUTO_SCAN))]
+                db.executemany("UPDATE source_playlist SET state='loading',error=NULL WHERE source=? AND id=?",
+                               [(source, key) for key in pending])
                 db.execute("UPDATE scan SET playlists_state='ready' WHERE source=?", (source,))
+            for key in pending:
+                self.playlist_worker.submit(self.scan_playlist, source, key)
         except Exception as exc:
             logging.exception("Playlist listing failed")
             with self.db() as db:
@@ -810,6 +837,8 @@ class Archive:
         try:
             items = list(collector.playlist_videos(playlist))
             with self.db() as db:
+                previous = {row["video_id"] for row in db.execute(
+                    "SELECT video_id FROM playlist_entry WHERE source=? AND playlist_id=?", (source, playlist))}
                 db.execute("DELETE FROM playlist_entry WHERE source=? AND playlist_id=?", (source, playlist))
                 db.executemany("""INSERT INTO entry (source,id,title,kind,duration,url,ordinal)
                       VALUES (?,?,?,?,?,?,?) ON CONFLICT(source,id) DO NOTHING""",
@@ -818,12 +847,100 @@ class Archive:
                 db.executemany("INSERT OR IGNORE INTO playlist_entry VALUES (?,?,?,?)",
                                [(source, playlist, item["id"], index) for index,item in enumerate(items)])
                 db.execute("UPDATE source_playlist SET state='ready',error=NULL WHERE source=? AND id=?", (source, playlist))
+                pinned = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?",
+                                    (source, playlist)).fetchone()
+                # Only videos new to the YouTube playlist join the pinned copy, so manual removals stick.
+                added = [(pinned["playlist_id"], item["id"]) for item in items if item["id"] not in previous] if pinned else []
+                db.executemany("INSERT OR IGNORE INTO playlist_item SELECT ?,id FROM video WHERE id=?", added)
+            if added:
+                self.refresh_playlist_files([pinned["playlist_id"]])
         except Exception as exc:
             logging.exception("Playlist scan failed")
             with self.db() as db:
                 db.execute("UPDATE source_playlist SET state='error',error=? WHERE source=? AND id=?",
                            (str(exc)[-400:], source, playlist))
                 system_event(db, "catalog", "catalog_failed", exc, "error")
+
+    def youtube_playlists(self, channel_id):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            channel = self.channel(db, channel_id)
+            if not channel["source"]:
+                raise ValueError("channel_without_source")
+            source = channel["source"]
+            db.execute("INSERT OR IGNORE INTO scan (source,name,state) VALUES (?,?,'stale')", (source, channel["name"]))
+            state = db.execute("SELECT playlists_state FROM scan WHERE source=?", (source,)).fetchone()["playlists_state"]
+            discover = state == "idle"
+            if discover:
+                db.execute("UPDATE scan SET playlists_state='loading' WHERE source=?", (source,))
+                state = "loading"
+            rows = db.execute("""SELECT s.id,s.title,s.cover,s.state,l.playlist_id AS pinned,
+                    (SELECT count(*) FROM playlist_entry e WHERE e.source=s.source AND e.playlist_id=s.id) AS total,
+                    (SELECT count(*) FROM playlist_entry e JOIN video v ON v.id=e.video_id
+                     WHERE e.source=s.source AND e.playlist_id=s.id AND v.state='ready') AS saved,
+                    (SELECT v.id FROM playlist_entry e JOIN video v ON v.id=e.video_id
+                     WHERE e.source=s.source AND e.playlist_id=s.id AND v.state='ready' ORDER BY e.ordinal LIMIT 1) AS first_saved
+                FROM source_playlist s LEFT JOIN playlist_link l ON l.source=s.source AND l.youtube_id=s.id
+                WHERE s.source=? ORDER BY s.ordinal,s.id""", (source,)).fetchall()
+            playlists = []
+            for row in rows:
+                item = dict(row)
+                cover = db.execute("SELECT metadata FROM video WHERE id=? AND state='ready'",
+                                   (row["cover"] or row["first_saved"] or "",)).fetchone()
+                thumbnail = json.loads(cover["metadata"]).get("thumbnail") if cover else None
+                item["thumbnail"] = (f"/media/{row['cover'] or row['first_saved']}/{quote(thumbnail)}" if thumbnail
+                                     else f"https://i.ytimg.com/vi/{row['cover']}/hqdefault.jpg" if row["cover"] else None)
+                item["counted"] = row["state"] == "ready"
+                item.pop("first_saved")
+                playlists.append(item)
+        if discover:
+            # Submit after the commit so the worker never waits on this transaction.
+            self.playlist_worker.submit(self.discover_playlists, source)
+            return self.youtube_playlists(channel_id)
+        return {"source": source, "state": state, "playlists": playlists}
+
+    def youtube_playlist_row(self, db, channel_id, youtube_id):
+        channel = self.channel(db, channel_id)
+        if not channel["source"] or not isinstance(youtube_id, str) or not collector.PLAYLIST_ID.fullmatch(youtube_id):
+            abort(404)
+        row = db.execute("SELECT * FROM source_playlist WHERE source=? AND id=?", (channel["source"], youtube_id)).fetchone()
+        if not row:
+            abort(404)
+        return channel, row
+
+    def pin_youtube_playlist(self, channel_id, youtube_id):
+        with self.files_lock:
+            with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                channel, row = self.youtube_playlist_row(db, channel_id, youtube_id)
+                linked = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?",
+                                    (channel["source"], youtube_id)).fetchone()
+                if linked:
+                    return linked["playlist_id"]
+                playlist_id = uuid.uuid4().hex[:10]
+                db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')",
+                           (playlist_id, label(row["title"])))
+                db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (playlist_id, channel["source"], youtube_id))
+                db.execute("""INSERT OR IGNORE INTO playlist_item SELECT ?,v.id FROM playlist_entry e
+                    JOIN video v ON v.id=e.video_id WHERE e.source=? AND e.playlist_id=?""",
+                           (playlist_id, channel["source"], youtube_id))
+            self.refresh_playlist_files([playlist_id])
+        return playlist_id
+
+    def unpin_youtube_playlist(self, channel_id, youtube_id):
+        with self.files_lock:
+            with self.db() as db:
+                channel, _ = self.youtube_playlist_row(db, channel_id, youtube_id)
+                linked = db.execute("""SELECT p.id,p.name FROM playlist_link l JOIN playlist p ON p.id=l.playlist_id
+                    WHERE l.source=? AND l.youtube_id=?""", (channel["source"], youtube_id)).fetchone()
+                if not linked:
+                    return
+                db.execute("DELETE FROM playlist WHERE id=?", (linked["id"],))
+            folder = self.playlist_directory / f"{collector.safe_name(linked['name'])} [{linked['id']}]"
+            if folder.resolve() == folder:
+                (folder / "playlist.m3u8").unlink(missing_ok=True)
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
 
     def save_profile(self, source, profile, locale="pt-BR"):
         locale = collector.profile_locale(locale)
@@ -2085,9 +2202,12 @@ def create_app(data=None, root=None, workers=True):
                 channels.append(channel)
             playlists = [{"id": row["id"], "name": row["name"],
                           "description": row["description"], "tags": json.loads(row["tags"] or "[]"),
-                          "appearance": {"icon": row["icon"] or "list", "color": row["color"] or "#bebebe"}}
-                         for row in db.execute("""SELECT p.*,s.icon,s.color FROM playlist p
-                             LEFT JOIN playlist_style s ON p.id=s.id ORDER BY p.name COLLATE NOCASE""")]
+                          "appearance": {"icon": row["icon"] or "list", "color": row["color"] or "#bebebe"},
+                          "youtube": {"channel": row["channel_id"], "id": row["youtube_id"]} if row["youtube_id"] else None}
+                         for row in db.execute("""SELECT p.*,s.icon,s.color,l.youtube_id,
+                             (SELECT c.id FROM channel c WHERE c.source=l.source) AS channel_id FROM playlist p
+                             LEFT JOIN playlist_style s ON p.id=s.id LEFT JOIN playlist_link l ON l.playlist_id=p.id
+                             ORDER BY p.name COLLATE NOCASE""")]
             counts = dict(db.execute("SELECT state,count(*) FROM video GROUP BY state"))
             return jsonify(settings=archive.defaults(db), channels=channels, playlists=playlists, counts=counts)
 
@@ -2295,6 +2415,36 @@ def create_app(data=None, root=None, workers=True):
             archive.playlist_worker.submit(archive.scan_playlist, source,key)
         else:
             archive.playlist_worker.submit(archive.discover_playlists, source)
+        return jsonify(ok=True)
+
+    @app.get("/api/channels/<channel_id>/youtube-playlists")
+    def channel_youtube_playlists(channel_id):
+        return jsonify(archive.youtube_playlists(channel_id))
+
+    @app.post("/api/channels/<channel_id>/youtube-playlists/refresh")
+    def refresh_youtube_playlists(channel_id):
+        local_change()
+        with archive.db() as db:
+            channel = archive.channel(db, channel_id)
+            if not channel["source"]:
+                raise ValueError("channel_without_source")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR IGNORE INTO scan (source,name,state) VALUES (?,?,'stale')", (channel["source"], channel["name"]))
+            if db.execute("SELECT playlists_state FROM scan WHERE source=?", (channel["source"],)).fetchone()[0] == "loading":
+                return jsonify(ok=True)
+            db.execute("UPDATE scan SET playlists_state='loading' WHERE source=?", (channel["source"],))
+        archive.playlist_worker.submit(archive.discover_playlists, channel["source"], True)
+        return jsonify(ok=True), 202
+
+    @app.post("/api/channels/<channel_id>/youtube-playlists/<youtube_id>/pin")
+    def pin_youtube_playlist(channel_id, youtube_id):
+        local_change()
+        return jsonify(id=archive.pin_youtube_playlist(channel_id, youtube_id))
+
+    @app.delete("/api/channels/<channel_id>/youtube-playlists/<youtube_id>/pin")
+    def unpin_youtube_playlist(channel_id, youtube_id):
+        local_change()
+        archive.unpin_youtube_playlist(channel_id, youtube_id)
         return jsonify(ok=True)
 
     @app.get("/api/scans")
@@ -2626,6 +2776,13 @@ def create_app(data=None, root=None, workers=True):
         elif scope.startswith("channel:"):
             where += " AND channel_id=?"
             params.append(scope.split(":", 1)[1])
+            youtube_playlist = request.args.get("youtube_playlist", "")
+            if youtube_playlist:
+                if not collector.PLAYLIST_ID.fullmatch(youtube_playlist):
+                    raise ValueError("invalid_selection")
+                where += """ AND id IN (SELECT e.video_id FROM playlist_entry e JOIN channel c ON c.source=e.source
+                    WHERE c.id=? AND e.playlist_id=?)"""
+                params.extend((scope.split(":", 1)[1], youtube_playlist))
         elif scope.startswith("playlist:"):
             where += " AND id IN (SELECT video_id FROM playlist_item WHERE playlist_id=?)"
             params.append(scope.split(":", 1)[1])

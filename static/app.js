@@ -187,6 +187,26 @@ const translations = {
   startScan: ["Ver catálogo","Load catalog"],
   name: ["Nome","Name"],
   browse: ["Selecionar vídeos","Select videos"],
+  youtubePlaylists: ["Playlists","Playlists"],
+  allChannelPlaylists: ["Todas as playlists","All playlists"],
+  findingPlaylists: ["Buscando as playlists do canal no YouTube…","Finding this channel's playlists on YouTube…"],
+  noChannelPlaylists: ["Este canal não tem playlists públicas no YouTube.","This channel has no public playlists on YouTube."],
+  channelPlaylistsFailed: ["Não foi possível listar as playlists do canal.","Could not list this channel's playlists."],
+  refreshPlaylists: ["Atualizar playlists","Refresh playlists"],
+  countingVideos: ["Contando vídeos…","Counting videos…"],
+  savedOfTotal: ["{saved} de {total} salvos","{saved} of {total} saved"],
+  pinPlaylist: ["Fixar nas playlists","Pin to playlists"],
+  unpinPlaylist: ["Desafixar","Unpin"],
+  pinnedPlaylist: ["Fixada","Pinned"],
+  pinnedNote: ["Fixada nas playlists do app. Vídeos novos desta playlist entram nela sozinhos.","Pinned to the app's playlists. New videos from this playlist join it automatically."],
+  playlistPinned: ["Playlist fixada","Playlist pinned"],
+  playlistUnpinned: ["Playlist desafixada. Os vídeos continuam na biblioteca.","Playlist unpinned. The videos stay in the library."],
+  downloadMissing: ["Baixar os que faltam","Download the missing ones"],
+  noSavedInPlaylist: ["Nenhum vídeo desta playlist foi baixado ainda.","No video from this playlist has been downloaded yet."],
+  fromYoutubePlaylist: ["Playlist do YouTube · {channel}","YouTube playlist · {channel}"],
+  channel_without_source: ["Este canal não está ligado ao YouTube.","This channel is not linked to YouTube."],
+  lightTheme: ["Modo claro","Light mode"],
+  darkTheme: ["Modo escuro","Dark mode"],
   scanSearch: ["Buscar no catálogo do canal","Search this channel's catalog"],
   all: ["Todos","All"],
   videos: ["Vídeos","Videos"],
@@ -465,7 +485,9 @@ const paths = {
   folder:'<path d="M3 6h7l2 2h9v11H3z"/>', list:'<path d="M4 6h16M4 12h16M4 18h10"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   link:'<path d="m10 14 4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1"/>',
-  settings:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#222222"/><circle cx="15" cy="12" r="2" fill="#222222"/><circle cx="10" cy="18" r="2" fill="#222222"/>',
+  settings:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" style="fill:var(--inside)"/><circle cx="15" cy="12" r="2" style="fill:var(--inside)"/><circle cx="10" cy="18" r="2" style="fill:var(--inside)"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon:'<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   back:'<path d="m11 5-7 7 7 7M4 12h16"/>',
@@ -491,7 +513,8 @@ const preferredLanguage = browserLanguages.find(value=>/^(pt|en)(-|$)/i.test(val
 let locale = (localStorage.getItem("gridtube.locale") ?? localStorage.getItem("untube.locale") ?? preferredLanguage).toLowerCase().startsWith("en") ? "en" : "pt-BR";
 let state = {channels:[],playlists:[],counts:{},settings:{}};
 let scope = "", search = "", page = 1, lastRequest = 0, prior = "", displayed = [];
-let contentKind = "videos";
+let contentKind = "videos", channelPlaylist = "";
+let channelPlaylistCache = {channel:"",data:null}, channelPlaylistTimer = 0;
 let hideShorts = localStorage.getItem("gridtube.hideShorts")==="true";
 let hideLives = localStorage.getItem("gridtube.hideLives")==="true";
 let autoAdvance = localStorage.getItem("gridtube.autoAdvance")==="true";
@@ -549,7 +572,6 @@ function debounced(fn) {
 function shell() {
   disposeWatch();
   document.documentElement.lang = locale;
-  document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.density = cardDensity;
   const mark = `<img class="mark" src="/static/icon.svg" alt="">`;
   app.innerHTML = `<div class="shell"><aside class="sidebar"><a class="brand" href="/" data-action="home" aria-label="${t("library")}" title="${t("library")}">${mark}<span class="brand-name">${appName}</span></a>
@@ -558,9 +580,11 @@ function shell() {
     <a class="mobile-brand" href="/" data-action="home" aria-label="${t("library")}" title="${t("library")}">${mark}</a>
     <input id="search" class="search" type="search" aria-label="${t("search")}" placeholder="${t("search")}" value="${esc(search)}">
     <button class="accent" data-action="link" aria-label="${t("addLink")}" title="${t("addLink")}">${icon("link")} <span class="text-extra">${t("addLink")}</span></button>
+    <button type="button" id="theme-toggle" class="icon-only" data-action="toggleTheme"></button>
     <select id="language" aria-label="${t("language")}"><option value="pt-BR">PT-BR</option><option value="en">EN</option></select>
     </header><main id="library" aria-live="polite"></main></div></div>`;
   get("language").value = locale;
+  applyTheme();
   get("language").onchange = event => {
     locale = event.target.value;
     localStorage.setItem("gridtube.locale", locale);
@@ -575,11 +599,20 @@ function shell() {
   });
   showLocation(false,!watchPath());
 }
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="light"?"#ffffff":"#0e0e0e");
+  const toggle=get("theme-toggle");
+  if (!toggle) return;
+  const label=t(theme==="light"?"darkTheme":"lightTheme");
+  toggle.innerHTML=icon(theme==="light"?"moon":"sun");
+  toggle.title=label;toggle.setAttribute("aria-label",label);
+}
 function watchPath() {
   return /^\/watch\/([A-Za-z0-9_-]{11})\/?$/.exec(location.pathname)?.[1];
 }
 function libraryView() {
-  return {scope,search,page,contentKind,filters:[...libraryFilters],channelTag,playlistTag,scroll:window.scrollY};
+  return {scope,search,page,contentKind,channelPlaylist,filters:[...libraryFilters],channelTag,playlistTag,scroll:window.scrollY};
 }
 function rememberLibrary() {
   history.replaceState({library:libraryView()},"","/");
@@ -591,7 +624,7 @@ function disposeWatch() {
   app.querySelector(".shell")?.classList.remove("cinema");
 }
 function showLibrary(target, query="") {
-  scope=target; search=query; page=1; contentKind="videos";
+  scope=target; search=query; page=1; contentKind="videos"; channelPlaylist="";
   libraryFilters.clear();
   get("search").value=search;
   app.querySelector(".shell").classList.remove("menu");
@@ -622,7 +655,8 @@ async function showLocation(autoplay=false, restore=false) {
       ({scope,search,page}=previous);
       channelTag=previous.channelTag??channelTag;
       playlistTag=previous.playlistTag??playlistTag;
-      contentKind=["videos","shorts","streams"].includes(previous.contentKind)?previous.contentKind:"videos";
+      contentKind=["videos","shorts","streams","playlists"].includes(previous.contentKind)?previous.contentKind:"videos";
+      channelPlaylist=contentKind==="playlists"&&typeof previous.channelPlaylist==="string"?previous.channelPlaylist:"";
       libraryFilters=new Set((previous.filters||[]).filter(value=>["new","today","week","unwatched","progress"].includes(value)));
       get("search").value=search;
     }
@@ -767,8 +801,13 @@ async function loadLibrary() {
   if (scope==="stats") return loadStatistics(id);
   const query = new URLSearchParams({summary:"1",scope,q:search,page,state:({downloads:"jobs",removed:"removed",continue:"ready",watched:"ready",ignored:"ready"})[scope]||"library"});
   const hasTabs = !["downloads","removed","continue"].includes(scope);
-  if (!visibleKinds().includes(contentKind)) contentKind="videos";
-  if (hasTabs) query.set("kind",contentKind);
+  const sourceChannel = scope.startsWith("channel:") && channelOf(scope.slice(8))?.source ? channelOf(scope.slice(8)) : null;
+  if (contentKind==="playlists" && !sourceChannel) { contentKind="videos"; channelPlaylist=""; }
+  if (!visibleKinds().includes(contentKind) && contentKind!=="playlists") contentKind="videos";
+  clearTimeout(channelPlaylistTimer);
+  if (contentKind==="playlists" && !channelPlaylist) return loadChannelPlaylists(id, sourceChannel);
+  if (contentKind==="playlists") query.set("youtube_playlist",channelPlaylist);
+  else if (hasTabs) query.set("kind",contentKind);
   if (!["downloads","removed"].includes(scope)) applyVisibility(query);
   if(channelTag&&!["downloads","removed"].includes(scope))query.set("channel_tag",channelTag);
   if(playlistTag&&!["downloads","removed"].includes(scope))query.set("playlist_tag",playlistTag);
@@ -781,10 +820,12 @@ async function loadLibrary() {
     const {videos,total} = await api(`/videos?${query}`);
     if (id!==lastRequest) return;
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
-    const signature = JSON.stringify([scope,search,page,contentKind,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
+    const openPlaylist = channelPlaylist ? await channelPlaylistInfo(sourceChannel) : null;
+    if (id!==lastRequest) return;
+    const signature = JSON.stringify([scope,search,page,contentKind,channelPlaylist,openPlaylist,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
     if (prior===signature) return;
     prior=signature; displayed=videos;
-    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${hideShorts}\n${hideLives}\n${channelTag}\n${playlistTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
+    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${channelPlaylist}\n${hideShorts}\n${hideLives}\n${channelTag}\n${playlistTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
     if (selectionContext!==context) { selectedVideos.clear(); lastSelectedVideo=null; selectionContext=context; }
     const channel = scope.startsWith("channel:") && channelOf(scope.slice(8));
     const playlist = scope.startsWith("playlist:") && state.playlists.find(p => p.id===scope.slice(9));
@@ -800,7 +841,9 @@ async function loadLibrary() {
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
         <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
+    const linkedChannel=playlist?.youtube&&channelOf(playlist.youtube.channel);
     const playlistMeta=playlist?`<div class="collection-meta">
+      ${linkedChannel?`<p class="muted youtube-origin">${icon("link")} ${esc(fill("fromYoutubePlaylist",{channel:linkedChannel.name}))}</p>`:""}
       ${playlist.tags?.length?`<div class="channel-tags">${playlist.tags.map(tag=>`<span>${esc(tag)}</span>`).join("")}</div>`:""}
       ${playlist.description?`<details class="channel-description"><summary>${esc(playlist.description.split("\n")[0])}</summary><p>${esc(playlist.description)}</p></details>`:""}</div>`:"";
     const isQueue = scope==="downloads", isRemoved = scope==="removed";
@@ -808,10 +851,10 @@ async function loadLibrary() {
       ? `<div class="resolution-banner"><span>${t("awaitingBanner")}</span>${btn("chooseForAll",t("chooseForAll"),"settings","")}</div>` : "";
     const results = videos.length
       ? `<div class="${isQueue||isRemoved?"jobs":"grid"}">${videos.map(isQueue?job:isRemoved?removedRow:card).join("")}</div>`
-      : `<p class="empty">${t(search?"emptyCatalog":isQueue?"noJobs":"nothing")}</p>`;
+      : `<p class="empty">${t(search?"emptyCatalog":isQueue?"noJobs":channelPlaylist?"noSavedInPlaylist":"nothing")}</p>`;
     closeSelectionMenu();
-    const tabs = hasTabs ? `<nav class="content-tabs" aria-label="${t("contentTabs")}">${visibleKinds().map(kind=>
-      `<button type="button" data-action="contentKind" data-value="${kind}" aria-pressed="${contentKind===kind}">${t(kind)}</button>`).join("")}</nav>` : "";
+    const tabs = hasTabs ? contentTabs(sourceChannel) : "";
+    const playlistBar = channelPlaylist ? youtubePlaylistBar(sourceChannel, openPlaylist) : "";
     const channelTagOptions=[...new Set(state.channels.flatMap(channel=>channel.tags||[]))].sort((a,b)=>a.localeCompare(b));
     const playlistTagOptions=[...new Set(state.playlists.flatMap(playlist=>playlist.tags||[]))].sort((a,b)=>a.localeCompare(b));
     const selectedTag=channelTag?`c:${encodeURIComponent(channelTag)}`:playlistTag?`p:${encodeURIComponent(playlistTag)}`:"";
@@ -824,7 +867,7 @@ async function loadLibrary() {
         `<button type="button" data-action="libraryFilter" data-value="${value}" aria-pressed="${value==="all"?!libraryFilters.size:libraryFilters.has(value)}">${t(label)}</button>`).join("")}
       ${tagFilter}</div>`:"";
     const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${["newest","oldest"].map(value=>option(value,t(value),sortOrder)).join("")}</select>`:"";
-    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + results + pages(page,total,60,"page");
+    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + playlistBar + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + results + pages(page,total,60,"page");
     if (get("library-order")) get("library-order").onchange=async event=>{sortOrder=event.target.value;localStorage.setItem("gridtube.sort",sortOrder);page=1;rememberLibrary();await loadLibrary();};
     if(get("collection-tag-filter"))get("collection-tag-filter").onchange=async event=>{
       const value=event.target.value, split=value.indexOf(":");
@@ -843,6 +886,69 @@ async function loadLibrary() {
       }
     } else pendingLocalizedProfile=null;
   } catch (error) {
+    if (id===lastRequest) { prior=""; get("library").textContent=t(error.message); }
+  }
+}
+function contentTabs(sourceChannel) {
+  const kinds=[...visibleKinds(),...sourceChannel?["playlists"]:[]];
+  return `<nav class="content-tabs" aria-label="${t("contentTabs")}">${kinds.map(kind=>
+    `<button type="button" data-action="contentKind" data-value="${kind}" aria-pressed="${contentKind===kind}">${t(kind==="playlists"?"youtubePlaylists":kind)}</button>`).join("")}</nav>`;
+}
+function fill(key, values) { return t(key).replace(/\{(\w+)\}/g,(_,name)=>values[name]??""); }
+function playlistCount(item) {
+  if (!item.counted) return t("countingVideos");
+  return item.saved ? fill("savedOfTotal",{saved:item.saved,total:item.total}) : formatVideoCount(item.total);
+}
+async function fetchChannelPlaylists(channel) {
+  const data=await api(`/channels/${channel.id}/youtube-playlists`);
+  channelPlaylistCache={channel:channel.id,data};
+  return data;
+}
+async function channelPlaylistInfo(channel) {
+  const cached=channelPlaylistCache.channel===channel.id&&channelPlaylistCache.data;
+  const data=cached&&cached.playlists.some(item=>item.id===channelPlaylist&&item.counted)?cached:await fetchChannelPlaylists(channel);
+  return data.playlists.find(item=>item.id===channelPlaylist)||null;
+}
+function youtubePlaylistBar(channel, item) {
+  const youtube=`https://www.youtube.com/playlist?list=${encodeURIComponent(channelPlaylist)}`;
+  return `<section class="youtube-playlist-bar">
+    ${btn("channelPlaylists",t("allChannelPlaylists"),"chevronLeft","flat")}
+    <div class="youtube-playlist-title"><h2>${esc(item?.title||channelPlaylist)}</h2>
+      <p class="muted">${item?playlistCount(item):""}${item?.pinned?` · ${t("pinnedPlaylist")}`:""}</p></div>
+    <div class="youtube-playlist-actions">
+      ${item&&item.saved<item.total?btn("downloadPlaylist",t("downloadMissing"),"download","accent",channelPlaylist):""}
+      ${item?btn(item.pinned?"unpinPlaylist":"pinPlaylist",t(item.pinned?"unpinPlaylist":"pinPlaylist"),item.pinned?"close":"plus","",channelPlaylist):""}
+      <a class="button-link" href="${youtube}" target="_blank" rel="noopener noreferrer">${icon("link")} ${t("openOnYouTube")}</a></div>
+    ${item?.pinned?`<p class="note">${t("pinnedNote")}</p>`:""}</section>`;
+}
+function youtubePlaylistCard(item) {
+  const picture=item.thumbnail?`<img src="${esc(item.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">`:"";
+  return `<article class="card youtube-playlist-card">
+    <button type="button" class="visual stacked ${picture?"":"no-thumb"}" data-action="openChannelPlaylist" data-value="${esc(item.id)}" aria-label="${esc(item.title)}">
+      ${picture}<span class="playlist-count">${icon("list")} ${item.counted?new Intl.NumberFormat(locale).format(item.total):"…"}</span></button>
+    <div class="card-body"><div class="card-text"><h3>${esc(item.title)}</h3><small>${playlistCount(item)}</small>
+      ${item.pinned?`<span class="watched-badge">${t("pinnedPlaylist")}</span>`:""}</div>
+    ${btn(item.pinned?"unpinPlaylist":"pinPlaylist",t(item.pinned?"unpinPlaylist":"pinPlaylist"),item.pinned?"close":"plus","flat icon-only",item.id)}</div></article>`;
+}
+async function loadChannelPlaylists(id, channel) {
+  const actions=`${btn("browse",t("browse"),"download","accent",channel.id)}${btn("edit",t("edit"),"settings","",channel.id)}${btn("profile",t("refreshProfile"),"refresh","flat",channel.id)}`;
+  try {
+    const data=await fetchChannelPlaylists(channel);
+    if (id!==lastRequest) return;
+    const busy=data.state==="loading"||data.playlists.some(item=>item.state==="loading");
+    if (busy) channelPlaylistTimer=setTimeout(()=>{ if (id===lastRequest&&!modal.open&&!watchPath()) loadLibrary(); },2500);
+    const signature=JSON.stringify(["channel-playlists",scope,data,state.channels,locale]);
+    if (prior===signature) return;
+    prior=signature; displayed=[];
+    const body=data.state==="error"&&!data.playlists.length?`<p class="empty">${t("channelPlaylistsFailed")}</p>`:
+      data.state==="loading"&&!data.playlists.length?`<p class="empty" role="status">${t("findingPlaylists")}</p>`:
+      !data.playlists.length?`<p class="empty">${t("noChannelPlaylists")}</p>`:
+      `<div class="grid">${data.playlists.map(youtubePlaylistCard).join("")}</div>`;
+    get("library").innerHTML=channelPage(channel,actions)+`<div class="library-filters">${contentTabs(channel)}
+      ${btn("refreshChannelPlaylists",t("refreshPlaylists"),"refresh","flat",channel.id)}</div>`+body;
+    const refreshButton=get("library").querySelector('[data-action="refreshChannelPlaylists"]');
+    if (refreshButton) refreshButton.disabled=data.state==="loading";
+  } catch(error) {
     if (id===lastRequest) { prior=""; get("library").textContent=t(error.message); }
   }
 }
@@ -1078,7 +1184,7 @@ function openSettings() {
     theme=data.get("theme")==="light"?"light":"dark";cardDensity=data.get("cardDensity")==="compact"?"compact":"comfortable";
     localStorage.setItem("gridtube.hideShorts",String(hideShorts));localStorage.setItem("gridtube.hideLives",String(hideLives));
     localStorage.setItem("gridtube.theme",theme);localStorage.setItem("gridtube.cardDensity",cardDensity);
-    document.documentElement.dataset.theme=theme;document.documentElement.dataset.density=cardDensity;
+    applyTheme();document.documentElement.dataset.density=cardDensity;
     page=1;prior="";
     if (!visibleKinds().includes(contentKind)) contentKind="videos";
     if (!watchPath()) rememberLibrary();
@@ -1546,7 +1652,7 @@ function catalogParams(session, mode={}) {
     limit:session.limit,...(mode.ids?{ids:"1"}:{})
   });
 }
-function openCatalog(source,channel) {
+function openCatalog(source,channel,playlist=null) {
   dialog(channel?.name||t("addChannel"),`<form id="catalog-form"><div class="dialog-body">
     ${channel?`<p class="note">${channel.title_filter?`${t("titleFilter")} · ${esc(channel.title_filter)}`:""}</p>`:
       `${field("name","","maxlength=100")}<label>${t("titleFilter")}<input id="catalog-rule" name="title_filter" placeholder="${t("titleExample")}" maxlength="120"></label>
@@ -1569,6 +1675,7 @@ function openCatalog(source,channel) {
   const session = {source,channel,picks:new Set(),limit:60,last:"",seq:0,pending:true,busy:false,selectable:0,total:0,
     resolutionKey:"",resolutionRun:0,unreadable:new Set(),quality:"",blocked:false};
   catalog = session;
+  if (playlist) get("catalog-playlist").innerHTML=option("",t("allPlaylists"),playlist.id)+option(playlist.id,playlist.title,playlist.id);
   get("catalog-quality").onchange = event=>{ session.quality=event.target.value; paintCatalogResolutions(session); };
   const channelQuality = get("catalog-form").elements.pref_quality;
   if (channelQuality) channelQuality.onchange = ()=>paintCatalogResolutions(session);
@@ -2577,8 +2684,34 @@ async function act(action,value) {
       await api(`/videos/${value}/ignored`,"POST",{ignored:!item.ignored});
       item.ignored=!item.ignored;selectedVideos.delete(value);closeSelectionMenu();if(modal.open)modal.close();await refresh();break;
     case "contentKind":
-      if (!["videos","shorts","streams"].includes(value)) break;
-      contentKind=value;page=1;rememberLibrary();await loadLibrary();break;
+      if (!["videos","shorts","streams","playlists"].includes(value)) break;
+      contentKind=value;channelPlaylist="";page=1;prior="";rememberLibrary();await loadLibrary();break;
+    case "channelPlaylists":
+      channelPlaylist="";page=1;prior="";rememberLibrary();await loadLibrary();window.scrollTo(0,0);break;
+    case "openChannelPlaylist":
+      channelPlaylist=value;page=1;prior="";rememberLibrary();await loadLibrary();break;
+    case "refreshChannelPlaylists":
+      await api(`/channels/${value}/youtube-playlists/refresh`,"POST",{});prior="";await loadLibrary();break;
+    case "pinPlaylist": case "unpinPlaylist": {
+      const channelId=scope.slice(8);
+      if (action==="pinPlaylist") await api(`/channels/${channelId}/youtube-playlists/${encodeURIComponent(value)}/pin`,"POST",{});
+      else await api(`/channels/${channelId}/youtube-playlists/${encodeURIComponent(value)}/pin`,"DELETE",{});
+      channelPlaylistCache={channel:"",data:null};prior="";
+      flash(t(action==="pinPlaylist"?"playlistPinned":"playlistUnpinned"));
+      await refresh();break;
+    }
+    case "downloadPlaylist": {
+      const channel=channelOf(scope.slice(8));
+      const item=channelPlaylistCache.data?.playlists.find(entry=>entry.id===value);
+      if (!channel||!item) break;
+      try { await api(scanURL(channel.source)); }
+      catch { await api("/scans","POST",{url:channel.source}); }
+      await api("/scans/playlists","POST",{source:channel.source,playlist:value});
+      openCatalog(channel.source,channel,{id:value,title:item.title});break;
+    }
+    case "toggleTheme":
+      theme=theme==="light"?"dark":"light";
+      localStorage.setItem("gridtube.theme",theme);applyTheme();break;
     case "catalogMore": catalog.limit+=60;await pollCatalog(catalog);break;
     case "catalogAll": catalog.limit=catalog.total;await pollCatalog(catalog);break;
     case "scan": {

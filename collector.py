@@ -107,7 +107,16 @@ def channel_playlists(source):
             raise
         for entry in result.get("entries") or []:
             if entry and PLAYLIST_ID.fullmatch(entry.get("id") or ""):
-                yield entry["id"], entry.get("title") or entry["id"]
+                yield entry["id"], entry.get("title") or entry["id"], playlist_cover(entry)
+
+
+def playlist_cover(entry):
+    """Return the video ID YouTube uses as the playlist cover, if the thumbnail names one."""
+    for thumbnail in reversed(entry.get("thumbnails") or []):
+        found = re.search(r"/vi(?:_webp)?/([A-Za-z0-9_-]{11})/", (thumbnail or {}).get("url") or "")
+        if found:
+            return found.group(1)
+    return None
 
 
 def playlist_videos(playlist_id):

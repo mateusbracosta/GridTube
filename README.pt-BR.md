@@ -6,7 +6,7 @@
 
 Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet e consultar o acervo pela rede local.
 
-Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. Em Configurações → Interface, escolha tema claro/escuro, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo. Os dois temas usam os mesmos tamanhos de botões, campos, títulos e filtros. No celular, o menu lateral escurece o restante da tela e fecha ao tocar fora dele; Estatísticas mostra os períodos em duas colunas.
+Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. O tema escuro é o padrão; o botão de sol/lua na barra superior troca para o modo claro, e a escolha fica salva neste navegador. Em Configurações → Interface, escolha também o tema, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo. Os dois temas usam os mesmos tamanhos de botões, campos, títulos e filtros. No celular, o menu lateral escurece o restante da tela e fecha ao tocar fora dele; Estatísticas mostra os períodos em duas colunas.
 
 O endereço padrão é `127.0.0.1:3987`. Para usar na rede local, configure `GRIDTUBE_BIND` com o IP do computador. A autenticação HTTP Basic opcional protege interface, API e mídia: defina uma chave aleatória longa em `GRIDTUBE_API_KEY` no `.env`. O navegador solicitará usuário `gridtube` e senha igual à chave. Fora da rede local, use VPN ou HTTPS por proxy reverso. O proxy deve sobrescrever `X-Forwarded-Proto` e `X-Forwarded-Host` com os valores públicos da requisição.
 
@@ -14,7 +14,7 @@ Sem `GRIDTUBE_API_KEY`, o GridTube só responde a requisições endereçadas a u
 
 Clique no logo GridTube para voltar à biblioteca de outra tela. Se já estiver na biblioteca, o clique recarrega a página. O símbolo vermelho de grade e reprodução aparece no app e no favicon do navegador.
 
-Biblioteca, canais, Avulsos, playlists, Assistidos e Ignorados têm as abas **Vídeos**, **Shorts** e **Lives**, com Vídeos como padrão. Voltar do player preserva aba, página e filtros. O seletor **Mais recentes primeiro / Mais antigos primeiro** usa a publicação, com fallback à captura, e salva a escolha neste navegador. As abas filtram a exibição sem alterar vínculos de playlists ou arquivos.
+Biblioteca, canais, Avulsos, playlists, Assistidos e Ignorados têm as abas **Vídeos**, **Shorts** e **Lives**, com Vídeos como padrão. Canais do YouTube têm também a aba **Playlists**, com as playlists que o canal publicou, capa e quantos vídeos de cada uma já estão salvos. Abra uma para ver só os vídeos salvos dela, **Baixar os que faltam** (abre a seleção já filtrada) ou **Fixar nas playlists**: a playlist passa a aparecer nas playlists do app e recebe sozinha os vídeos dela que forem baixados depois. **Desafixar** remove só a playlist do app; os vídeos continuam na biblioteca. Essa aba não altera as playlists criadas no app. Voltar do player preserva aba, página e filtros. O seletor **Mais recentes primeiro / Mais antigos primeiro** usa a publicação, com fallback à captura, e salva a escolha neste navegador. As abas filtram a exibição sem alterar vínculos de playlists ou arquivos.
 
 Em cada aba há **Todos, Novos, Hoje, Esta semana, Não assistidos e Em andamento**. Os filtros podem ser combinados para refinar o resultado; Todos limpa os demais. Hoje/Esta semana usam a publicação e a data local do navegador, com semana iniciando na segunda-feira. Em andamento reúne downloads aguardando/ativos e vídeos parcialmente assistidos. Todos é o padrão e mantém os assistidos visíveis.
 
@@ -173,7 +173,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.43
+docker save -o gridtube-image.tar gridtube:0.7.44
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~

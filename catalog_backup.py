@@ -4,9 +4,10 @@ from contextlib import closing
 
 
 FORMAT = {"format": "gridtube-catalog", "version": 1}
-STYLE_TABLES = {"channel_style", "playlist_style"}
+# Tables added after the first backup format; older backups simply lack them.
+OPTIONAL_TABLES = {"channel_style", "playlist_style", "playlist_link"}
 TABLES = ("settings", "watch_time", "watch_video_day", "channel", "channel_description", "playlist", "channel_style", "playlist_style",
-          "video", "playlist_item", "seen", "track_job")
+          "playlist_link", "video", "playlist_item", "seen", "track_job")
 CACHE_TABLES = ("playlist_entry", "source_playlist", "entry", "scan", "channel_profile", "system_event")
 LINE_LIMIT = 1024 * 1024
 
@@ -79,7 +80,7 @@ def replace_catalog(db, candidate=None):
     if candidate is not None:
         available = {row[0] for row in db.execute("SELECT name FROM restored.sqlite_master WHERE type='table'")}
         for table in TABLES:
-            if table in STYLE_TABLES and table not in available:
+            if table in OPTIONAL_TABLES and table not in available:
                 continue
             columns = ",".join(row[1] for row in db.execute(f"PRAGMA main.table_info({table})"))
             db.execute(f"INSERT INTO main.{table} ({columns}) SELECT {columns} FROM restored.{table}")
@@ -90,7 +91,7 @@ def verify_restored_catalog(db):
         raise ValueError("backup_verification_failed")
     available = {row[0] for row in db.execute("SELECT name FROM restored.sqlite_master WHERE type='table'")}
     for table in TABLES:
-        if table in STYLE_TABLES and table not in available:
+        if table in OPTIONAL_TABLES and table not in available:
             if db.execute(f"SELECT 1 FROM main.{table} LIMIT 1").fetchone():
                 raise ValueError("backup_verification_failed")
             continue

@@ -325,7 +325,8 @@ async function run() {
     const controlSizes=await evaluate('[...document.querySelectorAll(".channel-actions button,.content-tabs button,.feed-filters button,.library-order")].map(element=>({height:element.getBoundingClientRect().height,radius:getComputedStyle(element).borderRadius}))');
     assert.ok(controlSizes.length>6&&controlSizes.every(value=>value.height===30&&value.radius==='999px'),JSON.stringify(controlSizes));
     assert.equal(await evaluate('[...document.querySelectorAll(".channel-actions svg")].every(icon=>icon.getBoundingClientRect().width===14&&icon.getBoundingClientRect().height===14)'),true);
-    assert.equal(await evaluate('Math.abs(document.querySelector(".content-tabs").getBoundingClientRect().top-document.querySelector("#library-order").getBoundingClientRect().top)<1'),true);
+    assert.equal(await evaluate('Math.abs(document.querySelector(".content-tabs").getBoundingClientRect().top-document.querySelector("#library-order").getBoundingClientRect().top)<1'),true,
+      await evaluate('JSON.stringify([innerWidth,...[".library-filters",".content-tabs","#library-order",".feed-filters"].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [s,b.left,b.top,b.width,b.height]})])'));
     const controlsScreenshot=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(os.tmpdir(),'gridtube-controls-preview.png'),Buffer.from(controlsScreenshot.data,'base64'));
     await evaluate('document.querySelector("#language").value="en";document.querySelector("#language").dispatchEvent(new Event("change"))');
@@ -433,7 +434,8 @@ async function run() {
     await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await click('[data-action=scope][data-value="channel:abc1230001"]');
     await until(()=>evaluate('Boolean(document.querySelector(".feed-filters"))'),'Mobile filters unavailable');
-    assert.equal(await evaluate('Math.abs(document.querySelector(".content-tabs").getBoundingClientRect().top-document.querySelector("#library-order").getBoundingClientRect().top)<1'),true);
+    assert.equal(await evaluate('Math.abs(document.querySelector(".content-tabs").getBoundingClientRect().top-document.querySelector("#library-order").getBoundingClientRect().top)<1'),true,
+      await evaluate('JSON.stringify([innerWidth,...[".library-filters",".content-tabs","#library-order",".feed-filters"].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [s,b.left,b.top,b.width,b.height]})])'));
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
     await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
     videos=[{...base,id:'wait0000001',title:'Needs a resolution',state:'failed',error:'resolution_choice',requested_quality:'480',offered_resolutions:[360,720]},

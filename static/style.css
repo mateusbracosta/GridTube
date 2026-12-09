@@ -498,3 +498,40 @@ dialog.catalog-dialog{width:min(810px,calc(100% - 22px))}
 .catalog-playlists select{flex:1;min-width:min(250px,100%)}
 .catalog-bulk #catalog-status{margin-right:auto}
 .catalog-bulk button{padding:7px 9px;font-size:13px}
+/* YouTube playlists inside a channel page */
+.library-filters>[data-action=refreshChannelPlaylists]{margin-left:auto}
+.youtube-playlist-card{padding-top:7px}
+.youtube-playlist-card::before{content:"";position:absolute;top:0;left:14px;right:14px;height:12px;border-radius:9px 9px 0 0;background:var(--hover-edge);opacity:.55}
+.playlist-count{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;gap:4px;color:#fff;background:#080808dc;padding:3px 6px;border-radius:4px;font-size:11px;font-weight:650}
+.playlist-count svg{width:13px;height:13px}
+.youtube-playlist-bar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 14px;margin:0 0 18px}
+.youtube-playlist-title h2{font-size:18px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.youtube-playlist-title p{font-size:13px;margin-top:2px}
+.youtube-playlist-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:end}
+.youtube-playlist-bar>.note{grid-column:1/-1}
+.button-link{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--edge);border-radius:var(--radius-sm);background:var(--inside);color:var(--text);text-decoration:none;line-height:1.3}
+.button-link:hover{border-color:var(--hover-edge);background:var(--hover)}
+.button-link svg{width:16px;height:16px}
+.youtube-origin{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:8px}
+.youtube-origin svg{width:15px;height:15px}
+@media(max-width:1150px){.library-filters .content-tabs{flex:1 1 0;overflow-x:auto;scrollbar-width:none}.library-filters .content-tabs button{flex:none;white-space:nowrap}}
+@media(max-width:620px){.youtube-playlist-bar{grid-template-columns:1fr}.youtube-playlist-bar>button{justify-self:start}.youtube-playlist-actions{justify-content:start}}
+/* Light theme: surfaces that were drawn for the dark theme only (the player keeps its dark controls, as on YouTube) */
+:root[data-theme="light"] input::placeholder{color:#767676}
+:root[data-theme="light"] .new-badge{background:#e3e3e3;color:#181818}
+:root[data-theme="light"] .empty{border-color:var(--hover-edge)}
+:root[data-theme="light"] .video-context-menu{border-color:var(--edge);box-shadow:0 8px 24px #0002}
+:root[data-theme="light"] .visual{background:radial-gradient(at 75% 17%,#f1d9dd,#e4e0e1 66%)}
+:root[data-theme="light"] :is(.pending-card.running .pending-state,.pending-card.failed .pending-state,.pending-error,form p[role=alert],.system-card [role=alert],.system-events .system-error strong){color:var(--danger)}
+:root[data-theme="light"] .pending-card.failed{border-color:var(--danger-edge)}
+:root[data-theme="light"] dialog{box-shadow:0 20px 70px #0003}
+:root[data-theme="light"] dialog::backdrop{background:#1118}
+:root[data-theme="light"] #notice{box-shadow:0 8px 22px #0002}
+:root[data-theme="light"] .shell.menu::after{background:#0005}
+:root[data-theme="light"] .shell.menu .sidebar{box-shadow:0 12px 50px #0003}
+:root[data-theme="light"] .channel-avatar{background:#e2e2e2}
+:root[data-theme="light"] .channel-avatar.placeholder svg{color:#666}
+:root[data-theme="light"] .channel-cover{background:linear-gradient(110deg,#ececec,#f3dfe2)}
+:root[data-theme="light"] .watch-pill[aria-pressed=true]{background:#fde3e6;border-color:var(--danger-edge)}
+:root[data-theme="light"] .next-poster{background:#e4e4e4}
+:root[data-theme="light"] .youtube-playlist-card::before{opacity:.8}

@@ -136,11 +136,12 @@ class BackupRestoreTests(unittest.TestCase):
                 record["row"].pop("description")
                 record["row"].pop("tags")
         self.backup = b"".join((json.dumps(row)+"\n").encode() for row in rows
-                               if row.get("table") not in catalog_backup.STYLE_TABLES | {"watch_time", "watch_video_day"})
+                               if row.get("table") not in catalog_backup.OPTIONAL_TABLES | {"watch_time", "watch_video_day"})
         token = self.prepare_restore()
         with closing(sqlite3.connect(self.archive.backup_candidate(token))) as db, db:
             db.execute("DROP TABLE channel_style")
             db.execute("DROP TABLE playlist_style")
+            db.execute("DROP TABLE playlist_link")
         self.client.put(f"/api/playlists/{self.playlist}/appearance",
                         json={"appearance": {"icon": "music", "color": "#67c8bc"}})
         restored = self.open_app().test_client()
