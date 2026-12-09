@@ -487,10 +487,12 @@ async function run() {
     const catalogBlocked=()=>evaluate('document.querySelector("#catalog-submit").disabled');
     const toggleSecond=()=>evaluate('document.querySelectorAll(".catalog-item input")[1].click()');
     assert.deepEqual(await options('#catalog-quality'),['choose','360','720','best']);
+    assert.equal(await evaluate('document.querySelector("#catalog-resolution").hidden'),false,'The picker appears when a choice is needed');
     assert.equal(await catalogBlocked(),true,'The download must wait for an available resolution');
     await toggleSecond();
     assert.deepEqual(await options('#catalog-quality'),['','360','480','720','best']);
     assert.equal(await catalogBlocked(),false,'A selection that has the default can download it');
+    assert.equal(await evaluate('document.querySelector("#catalog-resolution").hidden'),true,'No picker is needed when the default works');
     await toggleSecond();
     assert.equal(await catalogBlocked(),true);
     await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});

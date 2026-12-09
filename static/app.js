@@ -1943,6 +1943,8 @@ function paintCatalogResolutions(session) {
   resolutionOptions(control,{inheritLabel:`${t(session.channel||local?"useChannel":"inherit")} · ${qualityLabel(inherited)}`,
     inheritWorks:!lacking,values:commonResolutions(lists),picked:session.quality});
   const missing=control.value==="choose";
+  // The picker only appears while a choice is needed or the check is still running; otherwise the channel default applies.
+  box.hidden=!(missing||lacking||waiting||session.quality);
   // "Best available" always works, so it does not have to wait for the listing.
   session.blocked=missing||waiting>0&&(control.value||inherited)!=="best";
   showNote(box.querySelector(".resolution-warning"),missing?
