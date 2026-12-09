@@ -12,6 +12,54 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 - Organize videos into channels and playlists. The interface supports English, Brazilian Portuguese, Spanish, German, French, Italian, Russian, Japanese, Korean and Simplified Chinese.
 - Add tags to channels and playlists and filter the library by tag. Describe playlists for context. Dark is the default theme; the sun/moon button in the top bar switches to light mode and is remembered in this browser. Interface settings also offer the theme and compact or comfortable cards. Both themes share the same sizes for buttons, fields, headings and filters. On phones, the side menu dims the rest of the screen and closes when you tap outside it; Statistics shows periods in two columns. Optional playlist auto-advance stops at the last item.
 
+## Screenshots
+
+![Library with recently added videos](docs/screenshots/library.png)
+
+<details>
+<summary>More screenshots</summary>
+
+<img src="docs/screenshots/channel.png" alt="Channel page with profile and videos" width="900">
+
+<img src="docs/screenshots/channel-playlists.png" alt="A channel's YouTube playlists" width="900">
+
+<img src="docs/screenshots/player.png" alt="Local player" width="900">
+
+<img src="docs/screenshots/player-settings.png" alt="Player settings menu" width="900">
+
+<img src="docs/screenshots/statistics.png" alt="Watch statistics" width="900">
+
+<img src="docs/screenshots/settings.png" alt="Download settings" width="900">
+
+<img src="docs/screenshots/library-light.png" alt="Library in light mode" width="900">
+
+<img src="docs/screenshots/mobile.png" alt="Library on a phone" width="390">
+
+</details>
+
+<details>
+<summary>Empty app (first run)</summary>
+
+<img src="docs/screenshots/empty-library.png" alt="Empty library on first run" width="900">
+
+<img src="docs/screenshots/empty-add-channel.png" alt="Add channel dialog" width="900">
+
+<img src="docs/screenshots/empty-download-link.png" alt="Download link dialog" width="900">
+
+<img src="docs/screenshots/empty-downloads.png" alt="Empty download queue" width="900">
+
+<img src="docs/screenshots/empty-statistics.png" alt="Statistics before watching anything" width="900">
+
+<img src="docs/screenshots/empty-settings-system.png" alt="System settings" width="900">
+
+<img src="docs/screenshots/empty-library-light.png" alt="Empty library in light mode" width="900">
+
+<img src="docs/screenshots/empty-mobile.png" alt="Empty library on a phone" width="390">
+
+</details>
+
+Screenshots show public videos from the [Blender Studio](https://www.youtube.com/@BlenderStudio) channel, saved in a test library.
+
 ## Run with Docker
 
 With Git, Docker and Compose installed, clone the repository and start GridTube.

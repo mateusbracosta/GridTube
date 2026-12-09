@@ -1,6 +1,8 @@
 FROM node:26.14.0-trixie-slim AS javascript
 FROM python:3.14.10-slim-trixie
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Keep the library in the mounted volumes even when the image runs without Compose.
+ENV DATA_DIR=/data ARCHIVE_DIR=/archive
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=javascript /usr/local/bin/node /usr/local/bin/node

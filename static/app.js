@@ -257,8 +257,7 @@ const translations = {
   pickToRelease: ["Escolha uma resolução disponível para liberar o download.","Choose an available resolution to enable the download."],
   selectedResolution: ["Resolução para os marcados","Resolution for the selected videos"],
   lacking: ["marcados não têm","selected videos lack"],
-  checkedFirst: ["Consultados só os primeiros","Only checked the first"],
-  restCheckedLater: ["os demais são conferidos na hora de baixar.","the others are checked when they download."],
+  checkedFirst: ["Consultados só os primeiros {count}; os demais são conferidos na hora de baixar.","Only checked the first {count}; the others are checked when they download."],
   notChecked: ["vídeo(s) não puderam ser consultados.","video(s) could not be checked."],
   skippedUnchanged: ["sem essa opção, não alterados","without that option, unchanged"],
   changedCount: ["alterados","changed"],
@@ -951,7 +950,7 @@ function youtubePlaylistBar(channel, item) {
     ${item?.pinned?`<p class="note">${t("pinnedNote")}</p>`:""}</section>`;
 }
 function youtubePlaylistCard(item) {
-  const picture=item.thumbnail?`<img src="${esc(item.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">`:"";
+  const picture=item.thumbnail?`<img src="${esc(item.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-hide-broken>`:"";
   return `<article class="card youtube-playlist-card">
     <button type="button" class="visual stacked ${picture?"":"no-thumb"}" data-action="openChannelPlaylist" data-value="${esc(item.id)}" aria-label="${esc(item.title)}">
       ${picture}<span class="playlist-count">${icon("list")} ${item.counted?new Intl.NumberFormat(locale).format(item.total):"…"}</span></button>
@@ -1128,7 +1127,7 @@ function pendingCard(v) {
   const picture=v.preview_thumbnail;
   return `<article class="card pending-card ${v.state}${waiting?" awaiting":""}" data-video-id="${v.id}">${selectionCheckbox(v)}
     <div class="visual pending-visual" aria-label="${esc(`${jobTitle(v)} · ${label}`)}">
-      ${picture?`<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">`:""}
+      ${picture?`<img src="${esc(picture)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-hide-broken>`:""}
       ${v.duration?`<span class="timed">${duration(v.duration)}</span>`:""}
       <div class="pending-overlay">${v.state==="running"?jobProgress(v):`<span>${esc(label)}</span>`}</div>
     </div><div class="card-body"><div class="card-text"><h3>${esc(jobTitle(v))}</h3>
@@ -1842,7 +1841,7 @@ function paintCatalogResolutions(session) {
   showNote(box.querySelector(".resolution-status"),[
     waiting?`${t("checkingResolutions")} ${checked.length-waiting}/${checked.length}`:"",
     unread?`${unread} ${t("notChecked")}`:"",
-    picks.length>checked.length?`${t("checkedFirst")} ${checked.length}; ${t("restCheckedLater")}`:""].filter(Boolean).join(" · "));
+    picks.length>checked.length?fill("checkedFirst",{count:checked.length}):""].filter(Boolean).join(" · "));
   syncCatalogSubmit(session);
 }
 async function pollCatalog(session) {
@@ -2288,7 +2287,8 @@ function watch(item, initialJobs=[], autoplay=false) {
     provenance.textContent = explanation;
     provenance.hidden = !explanation;
     get("audio-fallback").hidden = !video.audio_fallback;
-    const failed = jobs.some(job=>job.state==="failed");
+    // A track YouTube simply does not have needs no attention; retrying cannot fix it.
+    const failed = jobs.some(job=>job.state==="failed"&&job.error!=="track_unavailable");
     const videoHeight=Number(video.height)||0;
     const videoWidth=Number(video.width)||videoHeight;
     const resolution=Math.min(videoHeight,videoWidth);
@@ -2878,6 +2878,8 @@ window.addEventListener("scroll",()=>closeSelectionMenu(),true);
 window.addEventListener("resize",()=>closeSelectionMenu());
 window.addEventListener("popstate",()=>showLocation(false,true));
 document.addEventListener("visibilitychange",()=>backgroundRefresh(true));
+// Images from YouTube that fail to load are hidden; inline handlers would be blocked by the CSP.
+document.addEventListener("error",event=>{ if (event.target.matches?.("img[data-hide-broken]")) event.target.hidden=true; },true);
 document.addEventListener("input",event=>{
   if (event.target.matches('[name="collectionColor"]')) {
     event.target.closest(".collection-picker").style.setProperty("--collection-color",event.target.value);

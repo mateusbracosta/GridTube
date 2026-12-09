@@ -1649,7 +1649,9 @@ class Archive:
                             self.next_track_retry = retry_at + TRACK_RETRY_DELAYS[0]
                         # Automatic retries report only the first refusal and the last one.
                         if not retry_at or track["attempts"] in {0, len(TRACK_RETRY_DELAYS)}:
-                            system_event(db, "tracks", error, f"{track['video_id']} · {track['code']}", "error")
+                            # A video without that track is a fact about the video, not a failure.
+                            system_event(db, "tracks", error, f"{track['video_id']} · {track['code']}",
+                                         "warning" if error == "track_unavailable" else "error")
                 continue
             with self.files_lock:
                 self.capture_cancelled.clear()
@@ -2073,7 +2075,7 @@ def create_app(data=None, root=None, workers=True):
     def security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
 
@@ -3091,6 +3093,13 @@ def create_app(data=None, root=None, workers=True):
             return send_from_directory(folder, asset, conditional=True)
 
     return app
+
+
+# Scripts run only from GridTube's own files, so injected markup cannot execute. Style attributes
+# stay allowed for collection colors; i.ytimg.com serves previews of videos not yet downloaded.
+CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                           "img-src 'self' https://i.ytimg.com; media-src 'self'; connect-src 'self'; "
+                           "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 # Waitress settings shared by the container entry point and the stalled-client tests.

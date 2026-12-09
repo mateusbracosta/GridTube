@@ -89,6 +89,19 @@ class TrackRetryTests(unittest.TestCase):
         self.assertFalse(self.requeue())
         self.assertEqual(self.events(), 2, "only the first refusal and the last one are logged")
 
+    def test_a_missing_track_is_a_warning(self):
+        self.add_job("video000001")
+
+        def idle(*_):
+            raise Idle
+
+        with patch.object(self.archive, "fetch_queued_track", side_effect=ValueError("track_unavailable")), \
+                patch.object(self.archive.changed, "wait", idle), self.assertRaises(Idle):
+            self.archive.download_loop()
+        with self.archive.db() as db:
+            severity = db.execute("SELECT severity FROM system_event WHERE code='track_unavailable'").fetchone()[0]
+        self.assertEqual((self.job()["state"], severity), ("failed", "warning"))
+
     def test_releases_one_job_at_a_time(self):
         for video_id in ("video000001", "video000002"):
             self.add_job(video_id, "failed", "track_rate_limited", retry_at=self.now - 2 * DELAYS[0])

@@ -172,7 +172,10 @@ class ReviewTests(unittest.TestCase):
                 response = self.client.get(path)
                 self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                self.assertEqual(response.headers["Content-Security-Policy"], "frame-ancestors 'none'")
+                policy = response.headers["Content-Security-Policy"]
+                self.assertIn("frame-ancestors 'none'", policy)
+                self.assertIn("script-src 'self';", policy)
+                self.assertNotIn("unsafe-eval", policy)
                 response.close()
         folder = self.ready_video("fixture0001")
         (folder / "main.en.vtt").write_text("WEBVTT" + chr(10), encoding="utf-8")

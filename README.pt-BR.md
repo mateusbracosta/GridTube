@@ -6,6 +6,54 @@
 
 Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet e consultar o acervo pela rede local.
 
+## Capturas de tela
+
+![Biblioteca com vídeos adicionados recentemente](docs/screenshots/library.png)
+
+<details>
+<summary>Mais capturas</summary>
+
+<img src="docs/screenshots/channel.png" alt="Página do canal com perfil e vídeos" width="900">
+
+<img src="docs/screenshots/channel-playlists.png" alt="Playlists do canal no YouTube" width="900">
+
+<img src="docs/screenshots/player.png" alt="Player local" width="900">
+
+<img src="docs/screenshots/player-settings.png" alt="Menu de configurações do player" width="900">
+
+<img src="docs/screenshots/statistics.png" alt="Estatísticas de visualização" width="900">
+
+<img src="docs/screenshots/settings.png" alt="Configurações de download" width="900">
+
+<img src="docs/screenshots/library-light.png" alt="Biblioteca no modo claro" width="900">
+
+<img src="docs/screenshots/mobile.png" alt="Biblioteca no celular" width="390">
+
+</details>
+
+<details>
+<summary>App vazio (primeiro uso)</summary>
+
+<img src="docs/screenshots/empty-library.png" alt="Biblioteca vazia no primeiro uso" width="900">
+
+<img src="docs/screenshots/empty-add-channel.png" alt="Diálogo de adicionar canal" width="900">
+
+<img src="docs/screenshots/empty-download-link.png" alt="Diálogo de baixar link" width="900">
+
+<img src="docs/screenshots/empty-downloads.png" alt="Fila de downloads vazia" width="900">
+
+<img src="docs/screenshots/empty-statistics.png" alt="Estatísticas antes de assistir algo" width="900">
+
+<img src="docs/screenshots/empty-settings-system.png" alt="Configurações do sistema" width="900">
+
+<img src="docs/screenshots/empty-library-light.png" alt="Biblioteca vazia no modo claro" width="900">
+
+<img src="docs/screenshots/empty-mobile.png" alt="Biblioteca vazia no celular" width="390">
+
+</details>
+
+As capturas mostram vídeos públicos do canal [Blender Studio](https://www.youtube.com/@BlenderStudio), salvos numa biblioteca de teste, com a interface em inglês.
+
 Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. O tema escuro é o padrão; o botão de sol/lua na barra superior troca para o modo claro, e a escolha fica salva neste navegador. Em Configurações → Interface, escolha também o tema, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo. Os dois temas usam os mesmos tamanhos de botões, campos, títulos e filtros. No celular, o menu lateral escurece o restante da tela e fecha ao tocar fora dele; Estatísticas mostra os períodos em duas colunas.
 
 O endereço padrão é `127.0.0.1:3987`. Para usar na rede local, configure `GRIDTUBE_BIND` com o IP do computador. A autenticação HTTP Basic opcional protege interface, API e mídia: defina uma chave aleatória longa em `GRIDTUBE_API_KEY` no `.env`. O navegador solicitará usuário `gridtube` e senha igual à chave. Fora da rede local, use VPN ou HTTPS por proxy reverso. O proxy deve sobrescrever `X-Forwarded-Proto` e `X-Forwarded-Host` com os valores públicos da requisição.
@@ -173,7 +221,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.45
+docker save -o gridtube-image.tar gridtube:0.7.46
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
