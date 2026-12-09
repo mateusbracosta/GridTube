@@ -1807,7 +1807,8 @@ function openCatalog(source,channel,playlist=null) {
     <div id="catalog-results"></div><p role="alert"></p></div>
     <div class="dialog-actions catalog-actions">
       <div id="catalog-resolution" class="catalog-resolution" hidden>
-        <label>${t("selectedResolution")}<select id="catalog-quality" name="catalog_quality"></select></label>${resolutionNotes}</div>
+        <label id="catalog-quality-pick" hidden>${t("selectedResolution")}<select id="catalog-quality" name="catalog_quality"></select></label>
+        <progress id="catalog-progress" class="resolution-progress" hidden aria-label="${esc(t("checkingResolutions"))}"></progress>${resolutionNotes}</div>
       <span class="count" id="selection"></span><button type="submit" class="accent" id="catalog-submit">${t(channel?"queueSelection":"saveChannel")}</button></div></form>`,"catalog-dialog");
   const session = {source,channel,picks:new Set(),limit:60,last:"",seq:0,pending:true,busy:false,selectable:0,total:0,
     resolutionKey:"",resolutionRun:0,unreadable:new Set(),quality:"",blocked:false};
@@ -1943,8 +1944,15 @@ function paintCatalogResolutions(session) {
   resolutionOptions(control,{inheritLabel:`${t(session.channel||local?"useChannel":"inherit")} · ${qualityLabel(inherited)}`,
     inheritWorks:!lacking,values:commonResolutions(lists),picked:session.quality});
   const missing=control.value==="choose";
-  // The picker only appears while a choice is needed or the check is still running; otherwise the channel default applies.
-  box.hidden=!(missing||lacking||waiting||session.quality);
+  // The picker only appears when a choice is needed; while videos are being checked there is just a progress bar,
+  // and otherwise the channel default applies.
+  const choose=Boolean(missing||lacking||session.quality);
+  box.hidden=!(choose||waiting);
+  get("catalog-quality-pick").hidden=!choose;
+  const progress=get("catalog-progress");
+  progress.hidden=!waiting;
+  progress.max=checked.length;
+  progress.value=checked.length-waiting;
   // "Best available" always works, so it does not have to wait for the listing.
   session.blocked=missing||waiting>0&&(control.value||inherited)!=="best";
   showNote(box.querySelector(".resolution-warning"),missing?

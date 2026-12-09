@@ -164,6 +164,11 @@ button.danger-solid:hover:not(:disabled){background:#861429;border-color:#ff8594
 .catalog-resolution{flex-basis:100%;min-width:0}
 .catalog-resolution .note{margin:6px 0 0;font-size:13px}
 .catalog-resolution .resolution-warning{margin-top:8px}
+.resolution-progress{display:block;width:100%;height:6px;margin:6px 0 0;border:0;border-radius:3px;overflow:hidden;background:var(--inside);accent-color:var(--accent)}
+.resolution-progress[hidden]{display:none}
+.resolution-progress::-webkit-progress-bar{background:var(--inside)}
+.resolution-progress::-webkit-progress-value{background:var(--accent);transition:width .2s}
+.catalog-resolution label[hidden]{display:none}
 .job{display:flex;align-items:center;gap:15px;background:var(--panel);padding:13px;border:1px solid var(--edge);border-radius:9px;overflow-wrap:anywhere}
 .job > div{flex:1;min-width:0;display:grid;gap:5px}
 .job-progress{display:grid;gap:5px}

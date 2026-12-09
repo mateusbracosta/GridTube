@@ -254,7 +254,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.49
+docker save -o gridtube-image.tar gridtube:0.7.50
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
@@ -277,4 +277,4 @@ Em **Limpar dados do app**, digite `RESET` para apagar os dados do app e manter 
 
 - **Hábitos**, nas Estatísticas, mostra a sequência atual e a maior sequência de dias com reprodução, a média assistida de cada vídeo, quando você assiste (por hora e dia da semana), os canais mais assistidos e os vídeos a que você voltou em mais de um dia. Horário e canais contam a partir da versão que os introduziu; dias anteriores só entram nas sequências e nos totais.
 
-Ao marcar vídeos de um canal, o seletor de resolução da seleção só aparece quando é preciso escolher, isto é, quando algum vídeo marcado não tem a resolução do canal. Caso contrário vale o padrão do canal e o botão de baixar já fica liberado.
+Ao marcar vídeos de um canal, o seletor de resolução da seleção só aparece quando é preciso escolher, isto é, quando algum vídeo marcado não tem a resolução do canal. Enquanto os vídeos são verificados, aparecem só uma barra de andamento e uma mensagem curta. Caso contrário vale o padrão do canal e o botão de baixar já fica liberado.

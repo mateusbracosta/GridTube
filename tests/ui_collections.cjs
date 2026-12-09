@@ -9,6 +9,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const channel = {id:'abc1230001',name:'Archive',source:null,overrides:{},profile:{}};
 const regionalChannel = {id:'abc1230005',name:'Regional',source:'https://www.youtube.com/@fixture',overrides:{},profile:{}};
 const playlist = {id:'abc1230002',name:'Collection'};
+let slowResolutions = false;
 const state = {channels:[channel,regionalChannel],playlists:[playlist],counts:{},settings:{download_mode:'compact',quality:'720'}};
 let videos = Array.from({length:65}, (_,i)=>({id:`item${String(i).padStart(7,'0')}`,title:`Video ${i}`,kind:'videos',is_new:i===0,channel_id:channel.id,state:'ready'}));
 videos.push({id:'short000001',title:'Short fixture',kind:'shorts',channel_id:channel.id,state:'ready'},
@@ -76,6 +77,7 @@ const server = require('node:http').createServer((req,res)=>{
       return json({videos:rows.slice(start,start+60),total:rows.length});
     }
     if (req.method==='POST'&&url.pathname==='/api/resolutions') {
+      if (slowResolutions) await delay(700);
       const id=new URL(data.url).searchParams.get('v');
       const offered={link0000001:[360,1080],cat00000002:[360,720,1080],wait0000001:[360,720]};
       return json({id,resolutions:offered[id]||[360,480,720]});
@@ -480,14 +482,22 @@ async function run() {
     await click('[data-action=browse]');
     await until(()=>evaluate('document.querySelectorAll(".catalog-item input").length===2'),'Catalog entries unavailable');
     assert.equal(await evaluate('document.querySelector("#catalog-resolution").hidden'),true);
+    slowResolutions = true;
     await evaluate('document.querySelectorAll(".catalog-item input").forEach(box=>box.click())');
+    await until(()=>evaluate('document.querySelector("#catalog-progress")?.hidden===false'),'No progress bar while videos are checked');
+    assert.equal(await evaluate('document.querySelector("#catalog-quality-pick").hidden'),true,'The picker must stay hidden while checking');
+    assert.match(await evaluate('document.querySelector("#catalog-resolution .resolution-status").textContent'),/Checking resolutions/);
+    const checkingShot=await cdp('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(path.join(os.tmpdir(),'gridtube-channel-checking.png'),Buffer.from(checkingShot.data,'base64'));
+    slowResolutions = false;
     await until(()=>evaluate('document.querySelector("#catalog-resolution .resolution-warning").hidden===false&&document.querySelector("#catalog-resolution .resolution-status").hidden'),'Channel selection did not warn');
     assert.equal(await evaluate('document.querySelector("#catalog-resolution .resolution-warning").textContent'),
       '1 of 2 selected videos lack 480p. Choose an available resolution to enable the download.');
     const catalogBlocked=()=>evaluate('document.querySelector("#catalog-submit").disabled');
     const toggleSecond=()=>evaluate('document.querySelectorAll(".catalog-item input")[1].click()');
     assert.deepEqual(await options('#catalog-quality'),['choose','360','720','best']);
-    assert.equal(await evaluate('document.querySelector("#catalog-resolution").hidden'),false,'The picker appears when a choice is needed');
+    assert.equal(await evaluate('document.querySelector("#catalog-resolution").hidden||document.querySelector("#catalog-quality-pick").hidden'),false,'The picker appears when a choice is needed');
+    assert.equal(await evaluate('document.querySelector("#catalog-progress").hidden'),true,'The progress bar disappears once checked');
     assert.equal(await catalogBlocked(),true,'The download must wait for an available resolution');
     await toggleSecond();
     assert.deepEqual(await options('#catalog-quality'),['','360','480','720','best']);

@@ -210,4 +210,4 @@ See the [architecture and operations notes (PT-BR)](ARQUITETURA.md) for storage,
 
 **Habits** in Statistics adds your current and longest streak of days with playback, the average share of each video you watch, when you watch (by hour and by weekday), your most watched channels and the videos you came back to on more than one day. Time-of-day and channel figures start counting from the version that introduced them; earlier days only contribute to streaks and totals.
 
-When you tick videos in a channel, the resolution picker for the selection appears only if a choice is needed, that is, when a selected video lacks the channel's resolution. Otherwise the channel default applies and the download button is ready.
+When you tick videos in a channel, the resolution picker for the selection appears only if a choice is needed, that is, when a selected video lacks the channel's resolution. While the videos are being checked, only a progress bar and a short message appear. Otherwise the channel default applies and the download button is ready.
