@@ -66,7 +66,7 @@ def host_allowed(host, extra):
 
 def requested_profile_locale():
     value = request.headers.get("X-GridTube-Locale") or request.accept_languages.best_match(
-        ["pt-BR", "pt", "en-US", "en-GB", "en-IN", "en"])
+        ["pt-BR", "pt", "en-US", "en-GB", "en-IN", "en", *collector.PROFILE_LANGUAGES, "zh"])
     return collector.profile_locale(value)
 
 

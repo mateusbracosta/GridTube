@@ -171,15 +171,28 @@ def channel_profile(info):
     }
 
 
+# Interface languages beyond PT-BR and English, with the YouTube region used for channel profiles.
+PROFILE_LANGUAGES = {"es": "ES", "de": "DE", "fr": "FR", "it": "IT", "ru": "RU", "ja": "JP", "ko": "KR", "zh-CN": "CN"}
+
+
 def profile_locale(value):
-    match = re.fullmatch(r"en(?:-([a-z]{2}))?", str(value or "").strip(), re.I)
-    return f"en-{(match[1] or 'US').upper()}" if match else "pt-BR"
+    value = str(value or "").strip()
+    match = re.fullmatch(r"en(?:-([a-z]{2}))?", value, re.I)
+    if match:
+        return f"en-{(match[1] or 'US').upper()}"
+    language = value.split("-")[0].lower()
+    if language == "zh":
+        return "zh-CN"
+    return language if language in PROFILE_LANGUAGES else "pt-BR"
 
 
 def fetch_channel_profile(source, locale="pt-BR"):
     locale = profile_locale(locale)
-    region = locale.split("-")[1]
-    language = "pt" if locale == "pt-BR" else locale if locale in {"en-GB", "en-IN"} else "en"
+    if locale in PROFILE_LANGUAGES:
+        language, region = locale, PROFILE_LANGUAGES[locale]
+    else:
+        region = locale.split("-")[1]
+        language = "pt" if locale == "pt-BR" else locale if locale in {"en-GB", "en-IN"} else "en"
     args = options(extract_flat=True, lazy_playlist=True, playlistend=1,
                    extractor_args={"youtube": {"lang": [language]}},
                    http_headers={"Accept-Language": f"{locale},{language};q=0.9"})

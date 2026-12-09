@@ -206,6 +206,16 @@ const translations = {
   fromYoutubePlaylist: ["Playlist do YouTube · {channel}","YouTube playlist · {channel}"],
   channel_without_source: ["Este canal não está ligado ao YouTube.","This channel is not linked to YouTube."],
   lightTheme: ["Modo claro","Light mode"],
+  collectionTagFilter: ["Filtrar por etiqueta de coleção","Filter by collection tag"],
+  themeLabel: ["Tema","Theme"],
+  themeDark: ["Escuro","Dark"],
+  themeLight: ["Claro","Light"],
+  cardDensity: ["Densidade dos cartões","Card density"],
+  densityComfortable: ["Confortável","Comfortable"],
+  densityCompact: ["Compacta","Compact"],
+  secondsShort: ["s","sec"],
+  hoursShort: ["h","hr"],
+  keySpace: ["Espaço","Space"],
   darkTheme: ["Modo escuro","Dark mode"],
   scanSearch: ["Buscar no catálogo do canal","Search this channel's catalog"],
   all: ["Todos","All"],
@@ -509,8 +519,25 @@ const get = id => document.getElementById(id);
 const app = get("app"), modal = get("modal"), notice = get("notice");
 const appName = "GridTube";
 const browserLanguages = navigator.languages?.length ? navigator.languages : [navigator.language];
-const preferredLanguage = browserLanguages.find(value=>/^(pt|en)(-|$)/i.test(value)) || "pt-BR";
-let locale = (localStorage.getItem("gridtube.locale") ?? localStorage.getItem("untube.locale") ?? preferredLanguage).toLowerCase().startsWith("en") ? "en" : "pt-BR";
+// Interface languages: PT-BR and English live in `translations`; the others load from static/locales/.
+const LOCALES = [["pt-BR","Português (Brasil)"],["en","English"],["es","Español"],["de","Deutsch"],["fr","Français"],
+  ["it","Italiano"],["ru","Русский"],["ja","日本語"],["ko","한국어"],["zh-CN","简体中文"]];
+function supportedLocale(value) {
+  const tag=String(value||"").toLowerCase();
+  const exact=LOCALES.find(([code])=>code.toLowerCase()===tag);
+  if (exact) return exact[0];
+  const language=tag.split("-")[0];
+  if (language==="zh") return "zh-CN";
+  return LOCALES.find(([code])=>code.split("-")[0]===language)?.[0]||"";
+}
+const preferredLanguage = browserLanguages.map(supportedLocale).find(Boolean) || "pt-BR";
+let locale = supportedLocale(localStorage.getItem("gridtube.locale") ?? localStorage.getItem("untube.locale")) || preferredLanguage;
+let localeStrings = {};
+async function loadLocale() {
+  if (locale==="pt-BR"||locale==="en") { localeStrings={}; return; }
+  try { localeStrings=(await import(`./locales/${locale}.js`)).default; }
+  catch { localeStrings={}; }
+}
 let state = {channels:[],playlists:[],counts:{},settings:{}};
 let scope = "", search = "", page = 1, lastRequest = 0, prior = "", displayed = [];
 let contentKind = "videos", channelPlaylist = "";
@@ -532,7 +559,8 @@ let stateRequest = 0, lastRefresh = -Infinity, backgroundRefreshPending = false;
 const profileRequestTimes = new Map();
 let pendingLocalizedProfile = null;
 history.scrollRestoration = "manual";
-const t = key => translations[key]?.[Number(locale === "en")] || key;
+// Missing keys in an added language fall back to English.
+const t = key => localeStrings[key] || translations[key]?.[Number(locale !== "pt-BR")] || key;
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch]);
 const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 const asset = (id,name) => `/media/${encodeURIComponent(id)}/${encodeURIComponent(name)}`;
@@ -554,7 +582,7 @@ async function api(path, method="GET", data) {
     {headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
   const regionalLanguage = browserLanguages.find(value=>/^[a-z]{2,3}(?:-[a-z]{4})?-[a-z]{2}$/i.test(value));
   const region = regionalLanguage?.split("-").at(-1).toUpperCase() || "US";
-  const metadataLocale = locale==="pt-BR" ? "pt-BR" : `en-${region}`;
+  const metadataLocale = locale==="en" ? `en-${region}` : locale;
   const headers = {...payload.headers,"X-GridTube-Locale":metadataLocale,"Accept-Language":metadataLocale};
   const res = await fetch(`/api${path}`, {method,cache:"no-store",...payload,headers});
   if (!res.ok) throw new Error((await res.json().catch(()=>({}))).error || "error");
@@ -581,14 +609,15 @@ function shell() {
     <input id="search" class="search" type="search" aria-label="${t("search")}" placeholder="${t("search")}" value="${esc(search)}">
     <button class="accent" data-action="link" aria-label="${t("addLink")}" title="${t("addLink")}">${icon("link")} <span class="text-extra">${t("addLink")}</span></button>
     <button type="button" id="theme-toggle" class="icon-only" data-action="toggleTheme"></button>
-    <select id="language" aria-label="${t("language")}"><option value="pt-BR">PT-BR</option><option value="en">EN</option></select>
+    <select id="language" aria-label="${t("language")}">${LOCALES.map(([code,label])=>`<option value="${code}" lang="${code}">${label}</option>`).join("")}</select>
     </header><main id="library" aria-live="polite"></main></div></div>`;
   get("language").value = locale;
   applyTheme();
-  get("language").onchange = event => {
-    locale = event.target.value;
+  get("language").onchange = async event => {
+    locale = supportedLocale(event.target.value) || "pt-BR";
     localStorage.setItem("gridtube.locale", locale);
     notice.textContent = "";
+    await loadLocale();
     shell();
     refresh().catch(error=>flash(t(error.message)));
   };
@@ -858,7 +887,7 @@ async function loadLibrary() {
     const channelTagOptions=[...new Set(state.channels.flatMap(channel=>channel.tags||[]))].sort((a,b)=>a.localeCompare(b));
     const playlistTagOptions=[...new Set(state.playlists.flatMap(playlist=>playlist.tags||[]))].sort((a,b)=>a.localeCompare(b));
     const selectedTag=channelTag?`c:${encodeURIComponent(channelTag)}`:playlistTag?`p:${encodeURIComponent(playlistTag)}`:"";
-    const tagFilter=channelTagOptions.length||playlistTagOptions.length?`<select id="collection-tag-filter" aria-label="${locale==="en"?"Filter by collection tag":"Filtrar por etiqueta de coleção"}">
+    const tagFilter=channelTagOptions.length||playlistTagOptions.length?`<select id="collection-tag-filter" aria-label="${t("collectionTagFilter")}">
       <option value="">${t("allCollectionTags")}</option>
       ${channelTagOptions.length?`<optgroup label="${t("channelTagGroup")}">${channelTagOptions.map(tag=>option(`c:${encodeURIComponent(tag)}`,tag,selectedTag)).join("")}</optgroup>`:""}
       ${playlistTagOptions.length?`<optgroup label="${t("playlistTagGroup")}">${playlistTagOptions.map(tag=>option(`p:${encodeURIComponent(tag)}`,tag,selectedTag)).join("")}</optgroup>`:""}</select>`:"";
@@ -957,17 +986,17 @@ function localDay(date) {
 }
 function formatWatchTime(seconds) {
   const totalSeconds=Math.floor(Math.max(0,Number(seconds)||0));
-  if(totalSeconds>0&&totalSeconds<60) return `${totalSeconds} ${locale==="en"?"sec":"s"}`;
+  if(totalSeconds>0&&totalSeconds<60) return `${totalSeconds} ${t("secondsShort")}`;
   const minutes=Math.floor(totalSeconds/60);
   const hours=Math.floor(minutes/60), remainder=minutes%60;
-  return hours ? `${hours} ${locale==="en"?"hr":"h"} ${remainder} min` : `${minutes} min`;
+  return hours ? `${hours} ${t("hoursShort")} ${remainder} min` : `${minutes} min`;
 }
 function formatWatchTimeDifference(normalSeconds, actualSeconds) {
   const difference=Math.floor(Number(normalSeconds)||0)-Math.floor(Number(actualSeconds)||0);
   const formatExact=value=>{
     const hours=Math.floor(value/3600), minutes=Math.floor(value%3600/60), seconds=value%60;
-    return [hours?`${hours} ${locale==="en"?"hr":"h"}`:"",minutes?`${minutes} min`:"",
-      seconds?`${seconds} ${locale==="en"?"sec":"s"}`:""].filter(Boolean).join(" ");
+    return [hours?`${hours} ${t("hoursShort")}`:"",minutes?`${minutes} min`:"",
+      seconds?`${seconds} ${t("secondsShort")}`:""].filter(Boolean).join(" ");
   };
   if(difference>0) return `${formatExact(difference)} ${t("timeSaved")}`;
   if(difference<0) return `${formatExact(-difference)} ${t("timeExtra")}`;
@@ -1151,8 +1180,8 @@ function openSettings() {
       <p role="alert"></p><button class="accent" type="submit">${t("save")}</button></form>
     <form id="settings-interface" class="stack" hidden><h3>${t("interface")}</h3>
       ${checked("hideShorts",t("hideShorts"),hideShorts)}${checked("hideLives",t("hideLives"),hideLives)}
-      <label>${locale==="en"?"Theme":"Tema"}<select name="theme"><option value="dark" ${theme==="dark"?"selected":""}>${locale==="en"?"Dark":"Escuro"}</option><option value="light" ${theme==="light"?"selected":""}>${locale==="en"?"Light":"Claro"}</option></select></label>
-      <label>${locale==="en"?"Card density":"Densidade dos cartões"}<select name="cardDensity"><option value="comfortable" ${cardDensity==="comfortable"?"selected":""}>${locale==="en"?"Comfortable":"Confortável"}</option><option value="compact" ${cardDensity==="compact"?"selected":""}>${locale==="en"?"Compact":"Compacta"}</option></select></label>
+      <label>${t("themeLabel")}<select name="theme"><option value="dark" ${theme==="dark"?"selected":""}>${t("themeDark")}</option><option value="light" ${theme==="light"?"selected":""}>${t("themeLight")}</option></select></label>
+      <label>${t("cardDensity")}<select name="cardDensity"><option value="comfortable" ${cardDensity==="comfortable"?"selected":""}>${t("densityComfortable")}</option><option value="compact" ${cardDensity==="compact"?"selected":""}>${t("densityCompact")}</option></select></label>
       <p class="note">${t("visibilityHelp")}</p><p role="alert"></p><button class="accent" type="submit">${t("save")}</button></form>
     <div id="settings-system" class="stack" hidden>
       <section class="system-card"><h3>${t("backupTitle")}</h3><p class="note">${t("backupHelp")}</p>
@@ -1964,9 +1993,9 @@ function watch(item, initialJobs=[], autoplay=false) {
                   </div>
                   <div class="settings-view" data-view="shortcuts" hidden>
                     ${menuHeader(t("keyboardShortcuts"))}
-                    <dl class="menu-shortcuts">${[["Espaço / K","Space / K","scPlay"],["← / →","← / →","scSeek5"],["J / L","J / L","scSeek10"],
-                      ["Shift + &lt; / &gt;","Shift + &lt; / &gt;","scSpeed"],["R","R","scNormal"],["M","M","scMute"],["F","F","scFullscreen"],
-                      ["T","T","scTheater"],["C","C","scCaptions"]].map(([pt,en,key])=>`<div><dt><kbd>${locale==="en"?en:pt}</kbd></dt><dd>${t(key)}</dd></div>`).join("")}</dl>
+                    <dl class="menu-shortcuts">${[[`${esc(t("keySpace"))} / K`,"scPlay"],["← / →","scSeek5"],["J / L","scSeek10"],
+                      ["Shift + &lt; / &gt;","scSpeed"],["R","scNormal"],["M","scMute"],["F","scFullscreen"],
+                      ["T","scTheater"],["C","scCaptions"]].map(([keys,key])=>`<div><dt><kbd>${keys}</kbd></dt><dd>${t(key)}</dd></div>`).join("")}</dl>
                   </div>
                 </section>
               </details>
@@ -2854,6 +2883,7 @@ document.addEventListener("input",event=>{
     event.target.closest(".collection-picker").style.setProperty("--collection-color",event.target.value);
   }
 });
+await loadLocale();
 shell();
 refresh().catch(error=>flash(t(error.message)));
 setInterval(()=>{if(!document.hidden&&(catalog?.pending||catalog?.autoPoll)&&modal.open) pollCatalog(catalog);},1600);
