@@ -53,6 +53,7 @@ const server = require('node:http').createServer((req,res)=>{
       videos.find(v=>v.id===url.pathname.split('/')[3]).is_new=false;return json({ok:true});
     }
     if (url.pathname==='/api/videos/item0000099/progress') return json({ok:true});
+    if (url.pathname==='/api/history') return json({items:[],more:false,enabled:true});
     if (url.pathname==='/api/state') return json({...state,channels:state.channels.map(row=>row===regionalChannel?{...row,
       profile:{description:req.headers['x-gridtube-locale']==='pt-BR'?'Seja bem-vindo ao meu arquivo.':'Welcome to my archive.',locale_available:true}}:row)});
     if (url.pathname==='/api/videos') {
@@ -406,6 +407,8 @@ async function run() {
     await cdp('Page.reload',{ignoreCache:true});
     await until(()=>evaluate('document.querySelector("#library-order")?.value==="oldest"&&document.querySelectorAll(".pending-card").length===3'),'Order preference did not persist');
     await click('[data-action=scope][data-value=watched]');
+    await until(()=>evaluate('document.querySelector(".content-tabs [aria-pressed=true]")?.dataset.value==="history"&&Boolean(document.querySelector(".history-paused,.empty"))===true&&document.querySelectorAll(".card").length===0'),'History tab unavailable');
+    await click('[data-action=contentKind][data-value=videos]');
     await until(()=>evaluate('document.querySelectorAll(".card").length===1&&document.querySelector(".card").dataset.videoId==="ready000001"'),'Watched sidebar unavailable');
     await click('[data-action=organize]');await click('dialog [data-action=ignoreVideo]');
     await until(()=>evaluate('!document.querySelector(".card")'),'Ignored video remained in watched');

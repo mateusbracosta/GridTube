@@ -27,7 +27,13 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 
 <img src="docs/screenshots/player-settings.png" alt="Player settings menu" width="900">
 
-<img src="docs/screenshots/statistics.png" alt="Watch statistics" width="900">
+<img src="docs/screenshots/history.png" alt="Watch history grouped by day" width="900">
+
+<img src="docs/screenshots/history-paused.png" alt="Watch history paused" width="900">
+
+<img src="docs/screenshots/history-mobile.png" alt="Watch history on a phone" width="390">
+
+<img src="docs/screenshots/statistics.png" alt="Watch statistics and habits" width="900">
 
 <img src="docs/screenshots/settings.png" alt="Download settings" width="900">
 
@@ -55,6 +61,31 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 <img src="docs/screenshots/empty-library-light.png" alt="Empty library in light mode" width="900">
 
 <img src="docs/screenshots/empty-mobile.png" alt="Empty library on a phone" width="390">
+
+</details>
+
+<details>
+<summary>Settings, options and statistics</summary>
+
+<img src="docs/screenshots/config-downloads.png" alt="Download settings" width="900">
+
+<img src="docs/screenshots/config-interface.png" alt="Interface settings" width="900">
+
+<img src="docs/screenshots/config-system-expanded.png" alt="System settings with Clear app data open" width="900">
+
+<img src="docs/screenshots/options-new-playlist.png" alt="New playlist dialog" width="900">
+
+<img src="docs/screenshots/page-ignored.png" alt="Ignored page" width="900">
+
+<img src="docs/screenshots/page-statistics.png" alt="Statistics on a clean install" width="900">
+
+<img src="docs/screenshots/page-statistics-light.png" alt="Statistics in light mode" width="900">
+
+<img src="docs/screenshots/config-downloads-light.png" alt="Download settings in light mode" width="900">
+
+<img src="docs/screenshots/mobile-sidebar.png" alt="Sidebar on a phone" width="390">
+
+<img src="docs/screenshots/mobile-settings.png" alt="Settings on a phone" width="390">
 
 </details>
 
@@ -100,6 +131,8 @@ Set `GRIDTUBE_PLAYBACK_CACHE_MIB=512` in `.env` if disk space is tight. The defa
 1. Choose **Add channel** to browse a channel or **Download link** to save an individual video.
 2. In the download options, choose the quality mode, preferred audio language, and subtitles. A channel can override global defaults, and a link can override either.
 3. Open a saved video from the library. Click the video surface to play or pause. The settings gear opens a YouTube-style menu: each row shows an icon, a name and the current value (**Theater mode**, **Audio track**, **Subtitles/CC**, **Playback speed**, **Quality**, **Download more languages** and **Keyboard shortcuts**), and rows with › open a submenu with a check mark on the active option and a back button. The saved source track is labeled **Original**; downloaded alternate tracks show their language. The full-width player bar spans the video, with a thin progress bar that thickens on hover and shows the buffered range: play/pause, volume (the slider expands on hover) and duration on the left, in translucent pills; captions, settings, theater mode and fullscreen on the right. In playlists, an autoplay switch appears on the bar. Theater mode is hidden on phone-sized screens. A compact 4K, 2K, FHD or HD badge sits close to the gear when saved resolution metadata supports it; SD videos have no badge. The bar hides during uninterrupted playback and returns on pointer activity or pause. Speed ranges from 0.25× to 2× and is remembered in this browser. Shortcuts include Space/K (play/pause), arrows (5 seconds), J/L (10 seconds), Shift+< / Shift+> (speed), R (1×), M (mute), F (fullscreen), T (theater) and C (captions). Use the settings menu to switch between saved tracks or discover additional tracks while online.
+
+The **Watched** page opens on **History**: every video you play, grouped by day with the newest first, with the time watched, a Finished mark and how many times you came back. Each entry keeps its own copy of the title and channel, so it stays in the history even after you delete the video. Remove one entry with the ✕ button, **Clear history** to wipe it, or **Pause history** to stop recording new plays. Clearing or pausing never touches Statistics, your videos or the watched marks. The other tabs on that page list the videos marked as watched.
 
 Choose **Statistics** in the sidebar to see watch time and distinct videos watched today, this week, this month and all time, plus how many reached the end. Playback time accumulates while a video plays, regardless of whether you finish it or change playback speed. A separate **At 1× speed** block estimates how long the same watched content would take at normal speed and shows the time saved (or extra time at a slower speed). Durations below one minute appear in seconds instead of as zero minutes. A video is counted after 30 seconds of playback or when playback ends; completion is recorded when the player reaches the end. Statistics are included in the catalog backup.
 
@@ -174,3 +207,5 @@ Each GridTube image ships with direct Python dependencies pinned to the latest s
 After updating the source, run the same Docker Compose command. The `data/` directory and the archive folder are bind-mounted and survive container recreation. Stop the service before copying both directories for a full migration. For an offline installation, also bring your Compose file and an image exported with Docker for the target machine's architecture.
 
 See the [architecture and operations notes (PT-BR)](ARQUITETURA.md) for storage, API routes, and recovery.
+
+**Habits** in Statistics adds your current and longest streak of days with playback, the average share of each video you watch, when you watch (by hour and by weekday), your most watched channels and the videos you came back to on more than one day. Time-of-day and channel figures start counting from the version that introduced them; earlier days only contribute to streaks and totals.

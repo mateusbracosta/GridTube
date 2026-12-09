@@ -426,6 +426,29 @@ const translations = {
   retention_deleted: ["Vídeos excluídos pelo prazo automático","Videos deleted by automatic retention"],
   retention_failed: ["Não foi possível excluir um vídeo pelo prazo automático","Automatic deletion could not remove a video"],
   watched: ["Assistidos","Watched"],
+  history: ["Histórico","History"],
+  historyEmpty: ["Nada no histórico ainda. Os vídeos que você assistir aparecem aqui.","Nothing in your history yet. Videos you watch appear here."],
+  historyToday: ["Hoje","Today"],
+  historyYesterday: ["Ontem","Yesterday"],
+  historyWatchedFor: ["{time} assistidos","{time} watched"],
+  historyFinished: ["Concluído","Finished"],
+  historyRemoved: ["Vídeo removido da biblioteca","Video removed from the library"],
+  historyRemove: ["Remover do histórico","Remove from history"],
+  historyClear: ["Limpar histórico","Clear history"],
+  historyClearConfirm: ["Limpar todo o histórico de reprodução? As estatísticas e os vídeos não são afetados.","Clear all playback history? Statistics and videos are not affected."],
+  historyPause: ["Pausar histórico","Pause history"],
+  historyResume: ["Retomar histórico","Resume history"],
+  historyPaused: ["O histórico está pausado: novas reproduções não são registradas.","History is paused: new playback is not recorded."],
+  invalid_history: ["Opção de histórico inválida.","Invalid history option."],
+  habits: ["Hábitos","Habits"],
+  currentStreak: ["Sequência atual","Current streak"],
+  longestStreak: ["Maior sequência","Longest streak"],
+  daySingular: ["dia","day"],
+  dayPlural: ["dias","days"],
+  averageWatched: ["Média assistida por vídeo","Average watched per video"],
+  whenYouWatch: ["Quando você assiste","When you watch"],
+  topChannels: ["Canais mais assistidos","Most watched channels"],
+  mostRewatched: ["Mais revistos","Most rewatched"],
   ignored: ["Ignorados","Ignored"],
   ignoreVideo: ["Ignorar vídeo","Ignore video"],
   unignoreVideo: ["Voltar à biblioteca","Return to library"],
@@ -652,7 +675,7 @@ function disposeWatch() {
   app.querySelector(".shell")?.classList.remove("cinema");
 }
 function showLibrary(target, query="") {
-  scope=target; search=query; page=1; contentKind="videos"; channelPlaylist="";
+  scope=target; search=query; page=1; contentKind=target==="watched"?"history":"videos"; channelPlaylist="";
   libraryFilters.clear();
   get("search").value=search;
   app.querySelector(".shell").classList.remove("menu");
@@ -683,7 +706,7 @@ async function showLocation(autoplay=false, restore=false) {
       ({scope,search,page}=previous);
       channelTag=previous.channelTag??channelTag;
       playlistTag=previous.playlistTag??playlistTag;
-      contentKind=["videos","shorts","streams","playlists"].includes(previous.contentKind)?previous.contentKind:"videos";
+      contentKind=["videos","shorts","streams","playlists",...scope==="watched"?["history"]:[]].includes(previous.contentKind)?previous.contentKind:scope==="watched"?"history":"videos";
       channelPlaylist=contentKind==="playlists"&&typeof previous.channelPlaylist==="string"?previous.channelPlaylist:"";
       libraryFilters=new Set((previous.filters||[]).filter(value=>["new","today","week","unwatched","progress"].includes(value)));
       get("search").value=search;
@@ -825,8 +848,9 @@ function applyVisibility(query) {
 async function loadLibrary() {
   if (watchPath()) return;
   const id = ++lastRequest;
-  get("search").hidden = scope==="stats";
+  get("search").hidden = scope==="stats" || (scope==="watched" && contentKind==="history");
   if (scope==="stats") return loadStatistics(id);
+  if (scope==="watched" && contentKind==="history") return loadHistory(id);
   const query = new URLSearchParams({summary:"1",scope,q:search,page,state:({downloads:"jobs",removed:"removed",continue:"ready",watched:"ready",ignored:"ready"})[scope]||"library"});
   const hasTabs = !["downloads","removed","continue"].includes(scope);
   const sourceChannel = scope.startsWith("channel:") && channelOf(scope.slice(8))?.source ? channelOf(scope.slice(8)) : null;
@@ -918,7 +942,7 @@ async function loadLibrary() {
   }
 }
 function contentTabs(sourceChannel) {
-  const kinds=[...visibleKinds(),...sourceChannel?["playlists"]:[]];
+  const kinds=[...scope==="watched"?["history"]:[],...visibleKinds(),...sourceChannel?["playlists"]:[]];
   return `<nav class="content-tabs" aria-label="${t("contentTabs")}">${kinds.map(kind=>
     `<button type="button" data-action="contentKind" data-value="${kind}" aria-pressed="${contentKind===kind}">${t(kind==="playlists"?"youtubePlaylists":kind)}</button>`).join("")}</nav>`;
 }
@@ -1009,15 +1033,93 @@ function formatCompletedCount(count) {
   const value=Math.max(0,Number(count)||0);
   return `${new Intl.NumberFormat(locale).format(value)} ${t(value===1?"completionSingular":"completionPlural")}`;
 }
+function historyDayLabel(day) {
+  const today=new Date(), yesterday=new Date(today);
+  yesterday.setDate(today.getDate()-1);
+  if (day===localDay(today)) return t("historyToday");
+  if (day===localDay(yesterday)) return t("historyYesterday");
+  const [year,month,date]=day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale,{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(year,month-1,date));
+}
+function formatDayCount(count) {
+  const value=Math.max(0,Number(count)||0);
+  return `${new Intl.NumberFormat(locale).format(value)} ${t(value===1?"daySingular":"dayPlural")}`;
+}
+function historyItem(entry) {
+  const link=entry.available;
+  const picture=entry.thumbnail&&link?`<img src="${asset(entry.video_id,entry.thumbnail)}" alt="" loading="lazy">`:"";
+  const details=[entry.channel_name?esc(entry.channel_name):"",
+    entry.seconds>0?esc(fill("historyWatchedFor",{time:formatWatchTime(entry.seconds)})):"",
+    entry.completed?esc(t("historyFinished")):"",entry.sessions>1?`×${entry.sessions}`:"",
+    link?"":esc(t("historyRemoved"))].filter(Boolean).join(" · ");
+  const title=esc(entry.title);
+  return `<article class="history-item ${link?"":"gone"}">
+    ${link?`<a href="/watch/${entry.video_id}" class="history-thumb" data-action="watch" data-value="${entry.video_id}" aria-label="${esc(`${t("play")}: ${entry.title}`)}">${picture}<span class="play">${icon("play")}</span></a>`
+      :`<span class="history-thumb no-thumb" aria-hidden="true"></span>`}
+    <div class="history-info">${link?`<a href="/watch/${entry.video_id}" class="history-title" data-action="watch" data-value="${entry.video_id}">${title}</a>`
+      :`<span class="history-title">${title}</span>`}<span class="history-meta">${details}</span></div>
+    ${btn("removeHistory",t("historyRemove"),"close","icon-only flat",`${entry.day}|${entry.video_id}`)}</article>`;
+}
+async function loadHistory(id) {
+  try {
+    const data=await api(`/history?page=${Math.max(0,page-1)}`);
+    if (id!==lastRequest || scope!=="watched" || contentKind!=="history") return;
+    if (page>1 && !data.items.length) { page=1; return loadLibrary(); }
+    prior=JSON.stringify(["history",page,data,locale]); displayed=[];
+    const groups=[];
+    for (const entry of data.items) {
+      if (groups.at(-1)?.day!==entry.day) groups.push({day:entry.day,entries:[]});
+      groups.at(-1).entries.push(entry);
+    }
+    const pager=page>1||data.more?`<div class="pages"><button type="button" data-action="page" data-value="${page-1}" ${page<=1?"disabled":""}>‹ ${t("prev")}</button>
+      <span>${page}</span><button type="button" data-action="page" data-value="${page+1}" ${data.more?"":"disabled"}>${t("next")} ›</button></div>`:"";
+    get("library").innerHTML=`<div class="page-head"><h1>${t("watched")}</h1><div class="history-actions">
+      ${btn("toggleHistory",t(data.enabled?"historyPause":"historyResume"),data.enabled?"pause":"play","flat",data.enabled?"off":"on")}
+      ${btn("clearHistory",t("historyClear"),"trash","flat")}</div></div>${contentTabs(null)}
+      ${data.enabled?"":`<p class="history-paused" role="status">${t("historyPaused")}</p>`}
+      ${groups.length?groups.map(group=>`<section class="history-day"><h2>${esc(historyDayLabel(group.day))}</h2>${group.entries.map(historyItem).join("")}</section>`).join("")+pager
+        :`<p class="empty">${t("historyEmpty")}</p>`}`;
+  } catch(error) {
+    if (id===lastRequest) get("library").textContent=t(error.message);
+  }
+}
+
+function currentStreak(days) {
+  const seen=new Set(days);
+  const cursor=new Date();
+  if (!seen.has(localDay(cursor))) cursor.setDate(cursor.getDate()-1);
+  let count=0;
+  while (seen.has(localDay(cursor))) { count++; cursor.setDate(cursor.getDate()-1); }
+  return count;
+}
+function habitsSection(insights) {
+  if (!insights.days_watched && !insights.sessions) return "";
+  const hasSessions=insights.sessions>0;
+  const weekdayName=index=>new Intl.DateTimeFormat(locale,{weekday:"short"}).format(new Date(2024,0,1+index));
+  const cards=[[t("currentStreak"),formatDayCount(currentStreak(insights.streak_days))],[t("longestStreak"),formatDayCount(insights.longest_streak)],
+    ...insights.average_completion===null?[]:[[t("averageWatched"),`${Math.round(insights.average_completion*100)}%`]]];
+  const hourly=hasSessions?`<h3>${t("whenYouWatch")}</h3><div class="habit-chart">
+    <div class="habit-bars" role="img">${insights.by_hour.map((value,hour)=>`<span class="habit-bar" title="${esc(`${String(hour).padStart(2,"0")}:00 · ${formatWatchTime(value)}`)}"><i style="height:${Math.round(value/Math.max(1,...insights.by_hour)*100)}%"></i></span>`).join("")}</div>
+    <div class="habit-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div></div>
+    <div class="habit-chart weekdays"><div class="habit-bars" role="img">${insights.by_weekday.map((value,day)=>`<span class="habit-bar" title="${esc(`${weekdayName(day)} · ${formatWatchTime(value)}`)}"><i style="height:${Math.round(value/Math.max(1,...insights.by_weekday)*100)}%"></i></span>`).join("")}</div>
+    <div class="habit-axis">${insights.by_weekday.map((_,day)=>`<span>${esc(weekdayName(day))}</span>`).join("")}</div></div>`:"";
+  const channels=insights.top_channels.length?`<div><h3>${t("topChannels")}</h3><ol class="habit-list">${insights.top_channels.map(channel=>
+    `<li><span>${esc(channel.name||t("inbox"))}</span><strong>${formatWatchTime(channel.seconds)}</strong></li>`).join("")}</ol></div>`:"";
+  const again=insights.rewatched.length?`<div><h3>${t("mostRewatched")}</h3><ol class="habit-list">${insights.rewatched.map(video=>
+    `<li><span>${esc(video.title)}</span><strong>${formatDayCount(video.days)}</strong></li>`).join("")}</ol></div>`:"";
+  return `<section class="watch-statistics watch-habits" aria-label="${t("habits")}"><h2>${t("habits")}</h2>
+    <div class="watch-stat-grid">${cards.map(([label,value])=>`<article class="watch-stat-card"><span>${esc(label)}</span><strong>${value}</strong></article>`).join("")}</div>
+    ${hourly}<div class="habit-lists">${channels}${again}</div></section>`;
+}
 async function loadStatistics(id) {
   const today=new Date(), week=new Date(today), month=new Date(today);
   week.setDate(today.getDate()-((today.getDay()+6)%7));
   month.setDate(1);
   const params=new URLSearchParams({today:localDay(today),week:localDay(week),month:localDay(month)});
   try {
-    const values=await api(`/statistics?${params}`);
+    const [values,insights]=await Promise.all([api(`/statistics?${params}`),api("/statistics/insights")]);
     if(id!==lastRequest || scope!=="stats") return;
-    prior=JSON.stringify(["stats",values,locale]); displayed=[];
+    prior=JSON.stringify(["stats",values,insights,locale]); displayed=[];
     const periods=[["today",values.videos_today,values.completed_today],["thisWeek",values.videos_week,values.completed_week],
       ["thisMonth",values.videos_month,values.completed_month],["allTime",values.videos_all_time,values.completed_all_time]];
     get("library").innerHTML=`<div class="page-head"><h1>${t("statistics")}</h1></div>
@@ -1031,7 +1133,7 @@ async function loadStatistics(id) {
         <small class="watch-stat-comparison">${formatWatchTimeDifference(normal,actual)}</small></article>`).join("")}</div></section>
       <section class="watch-statistics watch-video-statistics" aria-label="${t("videosWatched")}"><h2>${t("videosWatched")}</h2>
       <div class="watch-stat-grid">${periods.map(([label,count,completed])=>`<article class="watch-stat-card"><span>${t(label)}</span>
-        <strong>${formatVideoCount(count)}</strong><small class="watch-stat-completed">${formatCompletedCount(completed)}</small></article>`).join("")}</div></section>`;
+        <strong>${formatVideoCount(count)}</strong><small class="watch-stat-completed">${formatCompletedCount(completed)}</small></article>`).join("")}</div></section>${habitsSection(insights)}`;
   } catch(error) {
     if(id===lastRequest) get("library").textContent=t(error.message);
   }
@@ -2107,6 +2209,10 @@ function watch(item, initialJobs=[], autoplay=false) {
     fetch(`/api/videos/${item.id}/progress`,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({position}),keepalive}).catch(()=>{});
   };
+  const sessionToken=Array.from(crypto.getRandomValues(new Uint8Array(12)),byte=>byte.toString(16).padStart(2,"0")).join("");
+  const sessionStart=new Date();
+  const sessionFields=()=>({session:sessionToken,video_id:item.id,hour:sessionStart.getHours(),weekday:(sessionStart.getDay()+6)%7,
+    position:Number.isFinite(player.currentTime)?player.currentTime:0});
   let watchAnchor=null, watchMillis=0, watchNormalMillis=0, watchSessionMillis=0, watchRate=player.playbackRate, watchViewDay="", watchViewPending=false;
   let watchCompletionDay="", watchCompletionPending=false;
   const recordWatchedVideo = (completed=false,keepalive=false) => {
@@ -2115,7 +2221,7 @@ function watch(item, initialJobs=[], autoplay=false) {
     else if(watchViewDay===day||watchViewPending)return;
     if(!completed)watchViewPending=true;
     fetch("/api/watch-video",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({day,video_id:item.id,completed}),keepalive})
+      body:JSON.stringify({day,video_id:item.id,completed,...sessionFields()}),keepalive})
       .then(response=>{if(response.ok){watchViewDay=day;if(completed)watchCompletionDay=day;}}).catch(()=>{})
       .finally(()=>{if(completed)watchCompletionPending=false;else watchViewPending=false;});
   };
@@ -2139,7 +2245,7 @@ function watch(item, initialJobs=[], autoplay=false) {
       watchMillis-=batch*1000;
       watchNormalMillis-=normalBatch*1000;
       fetch("/api/watch-time",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({day,seconds:batch,normal_seconds:normalBatch}),keepalive}).catch(()=>{});
+        body:JSON.stringify({day,seconds:batch,normal_seconds:normalBatch,...sessionFields()}),keepalive}).catch(()=>{});
     }
   };
   const resumeWatchTime = () => { if (watchAnchor===null && !player.paused && !player.ended) {watchRate=player.playbackRate;watchAnchor=performance.now();} };
@@ -2713,7 +2819,7 @@ async function act(action,value) {
       await api(`/videos/${value}/ignored`,"POST",{ignored:!item.ignored});
       item.ignored=!item.ignored;selectedVideos.delete(value);closeSelectionMenu();if(modal.open)modal.close();await refresh();break;
     case "contentKind":
-      if (!["videos","shorts","streams","playlists"].includes(value)) break;
+      if (!["videos","shorts","streams","playlists",...scope==="watched"?["history"]:[]].includes(value)) break;
       contentKind=value;channelPlaylist="";page=1;prior="";rememberLibrary();await loadLibrary();break;
     case "channelPlaylists":
       channelPlaylist="";page=1;prior="";rememberLibrary();await loadLibrary();window.scrollTo(0,0);break;
@@ -2808,6 +2914,15 @@ async function act(action,value) {
       break;
     case "unplaylist": await api(`/playlists/${scope.slice(9)}/videos/${value}`,"DELETE");await finish();break;
     case "watch": openWatch(value);break;
+    case "removeHistory": {
+      const [day,videoId]=value.split("|");
+      await api("/history/remove","POST",{day,video_id:videoId});prior="";await loadLibrary();break;
+    }
+    case "clearHistory":
+      if (!window.confirm(t("historyClearConfirm"))) break;
+      await api("/history/clear","POST",{});page=1;prior="";await loadLibrary();break;
+    case "toggleHistory":
+      await api("/history/setting","PUT",{enabled:value==="on"});prior="";await loadLibrary();break;
     case "organize": organize(item);break;
     case "removeVideo": confirmRemove(item);break;
     case "restoreVideo": await api(`/videos/${value}/restore`,"POST",{});await refresh();break;

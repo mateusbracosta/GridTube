@@ -9,7 +9,7 @@ async function run(){
   const image=process.env.GRIDTUBE_TEST_IMAGE||/image:\s*(\S+)/.exec(fs.readFileSync('compose.yaml','utf8'))[1];
   let browser,socket,server;
   let watchedRequests=0;
-  let watchSeconds=0;
+  const sessionTokens=new Set();let watchSeconds=0;
   let normalWatchSeconds=0;
   let watchedVideoRequests=0;
   let completedVideoRequests=0;
@@ -32,12 +32,18 @@ async function run(){
         if(url==='/static/icon.svg')return send('image/svg+xml',fs.readFileSync('static/icon.svg'));
         if(url==='/favicon.ico')return send('image/x-icon',fs.readFileSync('static/favicon.ico'));
         if(url==='/api/state')return json({channels:[],playlists:[],counts:{ready:1},settings:{}});
+        if(url==='/api/statistics/insights')return json({longest_streak:4,days_watched:6,streak_days:[],by_hour:Array.from({length:24},(_,hour)=>hour===21?90:0),
+          by_weekday:[0,90,0,0,0,0,0],top_channels:[{channel_id:'',name:'',seconds:90,videos:1}],rewatched:[{video_id:'fixture0001',title:'Fixture video',days:2}],
+          sessions:1,average_completion:0.75,history_enabled:true});
+        if(url==='/api/history'){const now=new Date(),pad=number=>String(number).padStart(2,'0');
+          return json({enabled:true,more:false,items:[{day:`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`,video_id:'fixture0001',title:'Fixture video',
+            channel_id:null,channel_name:'',duration:8,end_position:8,last:1,seconds:90,completed:1,sessions:2,available:true,thumbnail:null}]});}
         if(url==='/api/statistics')return json({today:watchSeconds,week:watchSeconds,month:watchSeconds,all_time:watchSeconds,
           normal_today:normalWatchSeconds,normal_week:normalWatchSeconds,normal_month:normalWatchSeconds,normal_all_time:normalWatchSeconds,
           videos_today:watchedVideoRequests?1:0,videos_week:watchedVideoRequests?1:0,videos_month:watchedVideoRequests?1:0,videos_all_time:watchedVideoRequests?1:0,
           completed_today:completedVideoRequests?1:0,completed_week:completedVideoRequests?1:0,completed_month:completedVideoRequests?1:0,completed_all_time:completedVideoRequests?1:0});
-        if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);watchSeconds+=record.seconds;normalWatchSeconds+=record.normal_seconds;return json({ok:true});}
-        if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);assert.equal(record.video_id,'fixture0001');watchedVideoRequests++;if(record.completed)completedVideoRequests++;return json({ok:true});}
+        if(url==='/api/watch-time'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);assert.match(record.session,/^[0-9a-f]{24}$/);assert.equal(record.video_id,'fixture0001');assert.ok(record.hour>=0&&record.hour<=23&&record.weekday>=0&&record.weekday<=6&&record.position>=0);sessionTokens.add(record.session);watchSeconds+=record.seconds;normalWatchSeconds+=record.normal_seconds;return json({ok:true});}
+        if(url==='/api/watch-video'){let body='';for await(const chunk of req)body+=chunk;const record=JSON.parse(body);assert.equal(record.video_id,'fixture0001');assert.match(record.session,/^[0-9a-f]{24}$/);sessionTokens.add(record.session);watchedVideoRequests++;if(record.completed)completedVideoRequests++;return json({ok:true});}
         if(url==='/api/videos')return json({videos:[video],total:1});
         if(url==='/api/videos/fixture0001/tracks')return json({video,jobs:[{kind:'subtitle',code:'pt-BR',state:'failed',error:'track_rate_limited',retry_at:1,auto_retry_at:Math.floor(Date.now()/1000)+900}]});
         if(url==='/api/videos/fixture0001/progress'){for await(const chunk of req){}return json({ok:true});}
@@ -210,6 +216,15 @@ async function run(){
     assert.ok(watchSeconds>0,`Playback time requests should store seconds, got ${watchSeconds}`);
     assert.notEqual(watchTimeLabel,'0 min','Watch time should not appear as zero after recorded playback');
     assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".watch-video-statistics")).marginTop)>=24'),'Videos watched section should have spacing above it');
+    assert.equal(sessionTokens.size,1,'One playback must report under a single session token');
+    assert.equal(await evaluate('document.querySelectorAll(".watch-habits .watch-stat-card").length'),3);
+    assert.equal(await evaluate('document.querySelectorAll(".watch-habits .habit-bar").length'),31);
+    assert.match(await evaluate('document.querySelector(".watch-habits .habit-list li span").textContent'),/Avulsos/);
+    await evaluate('document.querySelector("[data-action=scope][data-value=watched]").click()');
+    await until(()=>evaluate('document.querySelectorAll(".history-item").length===1'),'History page did not render');
+    assert.equal(await evaluate('document.querySelector(".history-day h2").textContent'),'Hoje');
+    assert.match(await evaluate('document.querySelector(".history-meta").textContent'),/1 min 30 s assistidos|assistidos/);
+    assert.equal(await evaluate('document.querySelector(".content-tabs [aria-pressed=true]").textContent.trim()'),'Histórico');
     console.log('Chromium verified repeated real-time flushes, speed-weighted 1× totals, savings statistics, mute-click bubbling, completed-video counts, playback and settings.');
   }finally{
     socket?.close();if(browser&&browser.exitCode===null){const done=new Promise(resolve=>browser.once('exit',resolve));browser.kill();await Promise.race([done,delay(2000)]);}

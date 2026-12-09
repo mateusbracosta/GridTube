@@ -110,6 +110,18 @@ CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY,
     normal_seconds INTEGER NOT NULL DEFAULT 0 CHECK(normal_seconds BETWEEN 0 AND 172800));
 CREATE TABLE IF NOT EXISTS watch_video_day (day TEXT NOT NULL, video_id TEXT NOT NULL,
     completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0,1)), PRIMARY KEY(day,video_id));
+CREATE TABLE IF NOT EXISTS watch_session (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL, title TEXT NOT NULL, channel_id TEXT,
+    channel_name TEXT NOT NULL DEFAULT '', duration INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL,
+    hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23), weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),
+    started_at INTEGER NOT NULL, ended_at INTEGER NOT NULL,
+    seconds INTEGER NOT NULL DEFAULT 0 CHECK(seconds BETWEEN 0 AND 86400),
+    normal_seconds INTEGER NOT NULL DEFAULT 0 CHECK(normal_seconds BETWEEN 0 AND 172800),
+    end_position REAL NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0 CHECK(completed IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS watch_session_day ON watch_session(day DESC, ended_at DESC);
+CREATE INDEX IF NOT EXISTS watch_session_video ON watch_session(video_id);
+CREATE TABLE IF NOT EXISTS app_option (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS system_event (
     id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, area TEXT NOT NULL,
     code TEXT NOT NULL, severity TEXT NOT NULL, detail TEXT
@@ -2257,6 +2269,7 @@ def create_app(data=None, root=None, workers=True):
             parsed = datetime.strptime(day, "%Y-%m-%d")
         except (TypeError, ValueError):
             raise ValueError("invalid_watch_time")
+        fields = session_fields(data)
         if (parsed.strftime("%Y-%m-%d") != day or type(seconds) is not int or not 0 <= seconds <= 60
                 or type(normal_seconds) is not int or not 0 <= normal_seconds <= 120
                 or (seconds == 0 and normal_seconds == 0)):
@@ -2266,6 +2279,7 @@ def create_app(data=None, root=None, workers=True):
                 ON CONFLICT(day) DO UPDATE SET seconds=MIN(86400,watch_time.seconds+excluded.seconds),
                     normal_seconds=MIN(172800,watch_time.normal_seconds+excluded.normal_seconds)""",
                 (day, seconds, normal_seconds))
+            record_session(db, fields, day, seconds, normal_seconds, False)
         return jsonify(ok=True)
 
     @app.post("/api/watch-video")
@@ -2279,12 +2293,105 @@ def create_app(data=None, root=None, workers=True):
         if (parsed.strftime("%Y-%m-%d") != day or not isinstance(video_id, str) or type(completed) is not bool
                 or not collector.VIDEO_ID.fullmatch(video_id)):
             raise ValueError("invalid_watch_time")
+        fields = session_fields(data)
+        if fields is not None and fields["video_id"] != video_id:
+            raise ValueError("invalid_watch_time")
         with archive.db() as db:
             archive.ready_video(db, video_id)
             db.execute("""INSERT INTO watch_video_day(day,video_id,completed) VALUES (?,?,?)
                 ON CONFLICT(day,video_id) DO UPDATE SET completed=MAX(watch_video_day.completed,excluded.completed)""",
                 (day, video_id, int(completed)))
+            record_session(db, fields, day, 0, 0, completed)
         return jsonify(ok=True)
+
+    @app.get("/api/history")
+    def watch_history():
+        try:
+            page = int(request.args.get("page", "0"))
+        except ValueError:
+            raise ValueError("invalid_history")
+        if not 0 <= page <= 100000:
+            raise ValueError("invalid_history")
+        with archive.db() as db:
+            rows = db.execute("""SELECT s.day, s.video_id, s.title, s.channel_id, s.channel_name, s.duration, s.end_position,
+                    MAX(s.ended_at) AS last, SUM(s.seconds) AS seconds, MAX(s.completed) AS completed, COUNT(*) AS sessions,
+                    v.state IS 'ready' AS available, json_extract(v.metadata,'$.thumbnail') AS thumbnail
+                FROM watch_session s LEFT JOIN video v ON v.id=s.video_id
+                GROUP BY s.day, s.video_id ORDER BY s.day DESC, last DESC LIMIT ? OFFSET ?""",
+                (HISTORY_PAGE + 1, page * HISTORY_PAGE)).fetchall()
+            items = [dict(row) for row in rows[:HISTORY_PAGE]]
+            for item in items:
+                item["available"] = bool(item["available"])
+                if not item["available"] or not isinstance(item["thumbnail"], str):
+                    item["thumbnail"] = None
+            return jsonify(items=items, more=len(rows) > HISTORY_PAGE, enabled=history_enabled(db))
+
+    @app.post("/api/history/remove")
+    def remove_history_entry():
+        data = local_change()
+        day, video_id = data.get("day"), data.get("video_id")
+        if not isinstance(day, str) or not isinstance(video_id, str) or not collector.VIDEO_ID.fullmatch(video_id):
+            raise ValueError("invalid_history")
+        with archive.db() as db:
+            db.execute("DELETE FROM watch_session WHERE day=? AND video_id=?", (day, video_id))
+        return jsonify(ok=True)
+
+    @app.post("/api/history/clear")
+    def clear_history():
+        data = local_change()
+        since = data.get("since")
+        with archive.db() as db:
+            if since is None:
+                db.execute("DELETE FROM watch_session")
+            else:
+                try:
+                    parsed = datetime.strptime(since, "%Y-%m-%d")
+                except (TypeError, ValueError):
+                    raise ValueError("invalid_history")
+                if parsed.strftime("%Y-%m-%d") != since:
+                    raise ValueError("invalid_history")
+                db.execute("DELETE FROM watch_session WHERE day>=?", (since,))
+        return jsonify(ok=True)
+
+    @app.put("/api/history/setting")
+    def history_setting():
+        enabled = local_change().get("enabled")
+        if type(enabled) is not bool:
+            raise ValueError("invalid_history")
+        with archive.db() as db:
+            db.execute("INSERT INTO app_option(key,value) VALUES('watch_history',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                       ("on" if enabled else "off",))
+        return jsonify(enabled=enabled)
+
+    @app.get("/api/statistics/insights")
+    def statistics_insights():
+        with archive.db() as db:
+            days = [row["day"] for row in db.execute("SELECT day FROM watch_time WHERE seconds>0 ORDER BY day")]
+            hours = [0] * 24
+            weekdays = [0] * 7
+            for row in db.execute("SELECT hour, SUM(seconds) AS seconds FROM watch_session GROUP BY hour"):
+                hours[row["hour"]] = row["seconds"]
+            for row in db.execute("SELECT weekday, SUM(seconds) AS seconds FROM watch_session GROUP BY weekday"):
+                weekdays[row["weekday"]] = row["seconds"]
+            channels = [dict(row) for row in db.execute("""SELECT COALESCE(channel_id,'') AS channel_id,
+                    MAX(channel_name) AS name, SUM(seconds) AS seconds, COUNT(DISTINCT video_id) AS videos
+                FROM watch_session GROUP BY COALESCE(channel_id,'') HAVING SUM(seconds)>0 ORDER BY seconds DESC LIMIT 5""")]
+            rewatched = [dict(row) for row in db.execute("""SELECT video_id, MAX(title) AS title, COUNT(DISTINCT day) AS days
+                FROM watch_session GROUP BY video_id HAVING COUNT(DISTINCT day)>1 ORDER BY days DESC, MAX(ended_at) DESC LIMIT 5""")]
+            totals = db.execute("""SELECT COUNT(*) AS sessions, COALESCE(SUM(seconds),0) AS seconds FROM watch_session""").fetchone()
+            completion = db.execute("""SELECT AVG(MIN(1.0, final / duration)) FROM (
+                    SELECT video_id, duration, MAX(CASE WHEN completed=1 THEN duration ELSE end_position END) AS final
+                    FROM watch_session WHERE duration>0 GROUP BY video_id)""").fetchone()[0]
+            enabled = history_enabled(db)
+        parsed = [datetime.strptime(day, "%Y-%m-%d").date() for day in days]
+        longest = run = 0
+        for index, day in enumerate(parsed):
+            run = run + 1 if index and (day - parsed[index - 1]).days == 1 else 1
+            longest = max(longest, run)
+        return jsonify(longest_streak=longest, days_watched=len(parsed), by_hour=hours, by_weekday=weekdays,
+                       top_channels=channels, rewatched=rewatched, sessions=totals["sessions"],
+                       average_completion=None if completion is None else round(completion, 3), history_enabled=enabled,
+                       streak_days=days)
 
     @app.put("/api/settings")
     def save_settings():
@@ -3103,6 +3210,54 @@ CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'se
 
 
 # Waitress settings shared by the container entry point and the stalled-client tests.
+SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{8,40}")
+HISTORY_PAGE = 40
+
+
+def session_fields(data):
+    """Validate the optional viewing-session fields sent with a watch report."""
+    if "session" not in data:
+        return None
+    token, video_id, hour, weekday = (data.get(key) for key in ("session", "video_id", "hour", "weekday"))
+    position = data.get("position", 0)
+    if (not isinstance(token, str) or not SESSION_TOKEN.fullmatch(token)
+            or not isinstance(video_id, str) or not collector.VIDEO_ID.fullmatch(video_id)
+            or type(hour) is not int or not 0 <= hour <= 23 or type(weekday) is not int or not 0 <= weekday <= 6
+            or type(position) not in (int, float) or not 0 <= position <= 1000000 or math.isnan(position)):
+        raise ValueError("invalid_watch_time")
+    return {"token": token, "video_id": video_id, "hour": hour, "weekday": weekday, "position": float(position)}
+
+
+def history_enabled(db):
+    row = db.execute("SELECT value FROM app_option WHERE key='watch_history'").fetchone()
+    return row is None or row["value"] != "off"
+
+
+def record_session(db, fields, day, seconds, normal_seconds, completed):
+    """Add to one viewing session. The title and channel are copied so the history outlives the video."""
+    if fields is None or not history_enabled(db):
+        return
+    now = int(time.time())
+    video = db.execute("""SELECT v.id, v.title, v.channel_id, COALESCE(c.name,'') AS channel_name,
+        CASE WHEN typeof(json_extract(v.metadata,'$.duration')) IN ('integer','real')
+             THEN CAST(json_extract(v.metadata,'$.duration') AS INTEGER) ELSE 0 END AS duration
+        FROM video v LEFT JOIN channel c ON c.id=v.channel_id WHERE v.id=? AND v.state='ready'""",
+        (fields["video_id"],)).fetchone()
+    if video is None:
+        return
+    db.execute("""INSERT INTO watch_session(id,video_id,title,channel_id,channel_name,duration,day,hour,weekday,
+            started_at,ended_at,seconds,normal_seconds,end_position,completed)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET ended_at=excluded.ended_at,
+            seconds=MIN(86400,watch_session.seconds+excluded.seconds),
+            normal_seconds=MIN(172800,watch_session.normal_seconds+excluded.normal_seconds),
+            end_position=excluded.end_position, completed=MAX(watch_session.completed,excluded.completed)
+        WHERE watch_session.video_id=excluded.video_id""",
+        (fields["token"], video["id"], video["title"], video["channel_id"], video["channel_name"], video["duration"],
+         day, fields["hour"], fields["weekday"], now - seconds, now, seconds, normal_seconds,
+         fields["position"], int(completed)))
+
+
 SERVER_OPTIONS = {"threads": 16}
 
 

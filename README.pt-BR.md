@@ -21,7 +21,13 @@ Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet
 
 <img src="docs/screenshots/player-settings.png" alt="Menu de configurações do player" width="900">
 
-<img src="docs/screenshots/statistics.png" alt="Estatísticas de visualização" width="900">
+<img src="docs/screenshots/history.png" alt="Histórico de reprodução agrupado por dia" width="900">
+
+<img src="docs/screenshots/history-paused.png" alt="Histórico pausado" width="900">
+
+<img src="docs/screenshots/history-mobile.png" alt="Histórico no celular" width="390">
+
+<img src="docs/screenshots/statistics.png" alt="Estatísticas e hábitos de visualização" width="900">
 
 <img src="docs/screenshots/settings.png" alt="Configurações de download" width="900">
 
@@ -49,6 +55,31 @@ Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet
 <img src="docs/screenshots/empty-library-light.png" alt="Biblioteca vazia no modo claro" width="900">
 
 <img src="docs/screenshots/empty-mobile.png" alt="Biblioteca vazia no celular" width="390">
+
+</details>
+
+<details>
+<summary>Configurações, opções e estatísticas</summary>
+
+<img src="docs/screenshots/config-downloads.png" alt="Configurações de download" width="900">
+
+<img src="docs/screenshots/config-interface.png" alt="Configurações de interface" width="900">
+
+<img src="docs/screenshots/config-system-expanded.png" alt="Configurações do sistema com Limpar dados aberto" width="900">
+
+<img src="docs/screenshots/options-new-playlist.png" alt="Diálogo de nova playlist" width="900">
+
+<img src="docs/screenshots/page-ignored.png" alt="Página Ignorados" width="900">
+
+<img src="docs/screenshots/page-statistics.png" alt="Estatísticas numa instalação limpa" width="900">
+
+<img src="docs/screenshots/page-statistics-light.png" alt="Estatísticas no modo claro" width="900">
+
+<img src="docs/screenshots/config-downloads-light.png" alt="Configurações de download no modo claro" width="900">
+
+<img src="docs/screenshots/mobile-sidebar.png" alt="Barra lateral no celular" width="390">
+
+<img src="docs/screenshots/mobile-settings.png" alt="Configurações no celular" width="390">
 
 </details>
 
@@ -132,6 +163,7 @@ O Compose recria o container quando a configuração ou a imagem muda. A bibliot
 - **Baixar por link** pode guardar em um canal ou em **Avulsos**. Em **Opções para este vídeo**, escolha modo de download, limite de resolução, áudio e legendas. Os campos deixados em **Usar padrão** herdam as preferências do canal ou os padrões globais. Em **Downloads**, use **Editar opções e tentar novamente** para ajustar uma tentativa que falhou. **Tentar novamente** reutiliza as escolhas individuais já feitas. Abra o menu de organização de um vídeo para mover a pasta para outro canal, criar um canal local e já mover o vídeo, ou criar/adicionar a uma playlist. Uma playlist aponta para o vídeo da biblioteca, com uma única cópia física.
 - O seletor de **idioma**, na barra superior, troca a interface naquele navegador entre português do Brasil, inglês, espanhol, alemão, francês, italiano, russo, japonês, coreano e chinês simplificado. Textos ausentes numa tradução aparecem em inglês. O player local oferece legendas, capítulos quando disponíveis e retomada de posição. O YouTube pode recusar por um tempo legendas traduzidas automaticamente (HTTP 429); o player marca a faixa com erro e o GridTube pede a legenda de novo sozinho após cerca de 15 minutos, 1 hora, 6 horas e 24 horas, mostrando a próxima tentativa. Você também pode tentar na hora.
 - No player, clique na imagem do vídeo para pausar ou continuar. A engrenagem abre um menu no estilo do YouTube: cada linha mostra ícone, nome e valor atual (**Modo cinema**, **Faixa de áudio**, **Legendas/CC**, **Velocidade da reprodução**, **Qualidade**, **Baixar outros idiomas** e **Atalhos do teclado**), e as linhas com › abrem um submenu com marcação da opção ativa e botão de voltar. A faixa salva aparece como **Original**; faixas adicionais baixadas mostram o idioma correspondente. A barra ocupa toda a largura do vídeo, com barra de progresso fina que engrossa ao passar o ponteiro e mostra o trecho carregado: reproduzir/pausar, volume (o controle deslizante se expande ao passar o ponteiro) e duração à esquerda, em pílulas translúcidas; legendas, configurações, modo cinema e tela cheia à direita, todos em botões de ícone do mesmo tamanho. Em playlists, um interruptor de reprodução automática aparece na barra. Em telas de celular, o modo cinema fica oculto. Um selo compacto fica junto à engrenagem e mostra 4K, 2K, FHD ou HD quando os metadados confirmam a resolução; vídeos SD não recebem selo. A barra some durante reprodução sem interação e volta ao mover o ponteiro ou pausar. A velocidade vai de 0,25× a 2× e fica salva neste navegador. Atalhos: Espaço/K (reproduzir/pausar), setas (5 s), J/L (10 s), Shift+< / Shift+> (velocidade), R (1×), M (mudo), F (tela cheia), T (cinema) e C (legendas). Use o menu de configurações para escolher faixas salvas ou buscar outras faixas enquanto estiver online.
+- **Assistidos** abre no **Histórico**: cada vídeo reproduzido, agrupado por dia com o mais recente primeiro, com o tempo assistido, a marca de concluído e quantas vezes você voltou a ele. Cada entrada guarda a própria cópia do título e do canal, então permanece no histórico mesmo depois de você apagar o vídeo. Remova uma entrada com o botão ✕, use **Limpar histórico** para apagar tudo ou **Pausar histórico** para parar de registrar novas reproduções. Limpar ou pausar nunca altera as Estatísticas, os vídeos nem as marcações de assistido. As outras abas da página listam os vídeos marcados como assistidos.
 - **Estatísticas** na barra lateral separa o tempo de exibição real e a quantidade distinta de vídeos assistidos hoje, nesta semana, neste mês e no total, incluindo quantos chegaram ao fim. Um bloco **Equivalente a 1×** estima quanto tempo o mesmo conteúdo levaria na velocidade normal e mostra o tempo economizado (ou o tempo extra em velocidades abaixo de 1×). A métrica atual de tempo real continua independente da velocidade. Abaixo de um minuto, o tempo aparece em segundos em vez de mostrar zero minuto. Um vídeo entra na contagem após 30 segundos de reprodução ou ao terminar; a conclusão é registrada quando o player chega ao fim. Os dados são incluídos no backup do catálogo.
 
 Em canais locais, escolha **Ícone e cor** ao criar ou editar. Nas playlists criadas no app, use **Personalizar** no cabeçalho para mudar nome, etiquetas, descrição, ícone e cor. As etiquetas filtram os vídeos da biblioteca; a descrição aparece abaixo do título da playlist. O nome também atualiza a pasta e o manifesto exportado da playlist, sem mover as pastas dos vídeos. As escolhas aparecem na barra lateral e nos cabeçalhos e são incluídas no backup do catálogo.
@@ -221,7 +253,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.46
+docker save -o gridtube-image.tar gridtube:0.7.47
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
@@ -241,3 +273,5 @@ Em **Configurações → Sistema**, exporte `gridtube-backup.jsonl` para levar o
 Para migrar, copie a pasta do acervo para o novo host antes de restaurar. Vídeos com arquivos ausentes ficam em **Removidos** e podem ser restaurados depois de copiar os arquivos.
 
 Em **Limpar dados do app**, digite `RESET` para apagar os dados do app e manter `library/`. Para apagar também os vídeos e os arquivos auxiliares dessa biblioteca, marque a caixa de exclusão no HD e digite `RESET MEDIA`. A restauração e a limpeza entram em vigor na reinicialização do serviço.
+
+- **Hábitos**, nas Estatísticas, mostra a sequência atual e a maior sequência de dias com reprodução, a média assistida de cada vídeo, quando você assiste (por hora e dia da semana), os canais mais assistidos e os vídeos a que você voltou em mais de um dia. Horário e canais contam a partir da versão que os introduziu; dias anteriores só entram nas sequências e nos totais.
