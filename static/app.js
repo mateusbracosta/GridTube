@@ -1509,14 +1509,21 @@ function simple(title,html,action,handler) {
   dialog(t(title),`<form id="simple" class="dialog-body">${html}<p role="alert"></p><button class="accent" type="submit">${t(action)}</button></form>`);
   bind("simple",handler);
 }
+// Languages YouTube offers for audio and subtitles; names come from the browser in the interface language.
+const LANGUAGE_CODES = ["af","sq","am","ar","hy","az","eu","be","bn","bs","bg","my","ca","ceb","zh-Hans","zh-Hant","co","hr","cs","da","nl","en","eo","et","fil","fi","fr","gl","ka","de","el","gu","ht","ha","haw","he","hi","hmn","hu","is","ig","id","ga","it","ja","jv","kn","kk","km","rw","ko","ku","ky","lo","la","lv","lt","lb","mk","mg","ms","ml","mt","mi","mr","mn","ne","no","ny","or","ps","fa","pl","pt-BR","pt-PT","pa","ro","ru","sm","gd","sr","st","sn","sd","si","sk","sl","so","es","su","sw","sv","tg","ta","tt","te","th","tr","tk","uk","ur","ug","uz","vi","cy","fy","xh","yi","yo","zu"];
+function languageChoices(...current) {
+  const codes=[...new Set([...LANGUAGE_CODES,...current.filter(code=>typeof code==="string"&&code&&!["original","none","both"].includes(code))])];
+  return codes.map(code=>[code,languageName(code)]).sort((a,b)=>a[1].localeCompare(b[1],locale));
+}
 function prefs(values,local,{single=false,inherited={},inheritLabel=t("inherit")}={}) {
+  const languages=languageChoices(values.audio,values.subtitles,inherited.audio,inherited.subtitles);
   const choices = {
     download_mode:[["compact",t("compact")],["original",t("originalQuality")]],
     quality:["360","480","720","1080","1440","2160","best"].map(q=>[q,q==="best"?t(q):`${q}p`]),
     shorts:["include","exclude","only"].map(k=>[k,t(k)]),
     lives:[["include",t("includeLives")],["exclude",t("excludeLives")],["only",t("onlyLives")]],
-    audio:[["original",t("original")],["pt-BR","Português (Brasil)"],["en","English"]],
-    subtitles:[["none",t("none")],["pt-BR","Português (Brasil)"],["en","English"],["both",t("both")]],
+    audio:[["original",t("original")],...languages],
+    subtitles:[["none",t("none")],["both",t("both")],...languages],
     auto_subtitles:[["true",t("yes")],["false",t("no")]]
   };
   if (single) { delete choices.shorts;delete choices.lives; }
@@ -2007,8 +2014,10 @@ function automaticRetryLabel(at, now) {
 
 function languageName(code) {
   const name = tag => {
-    try { return new Intl.DisplayNames([locale],{type:"language"}).of(tag) || tag; }
-    catch { return tag; }
+    try {
+      const label=new Intl.DisplayNames([locale],{type:"language"}).of(tag) || tag;
+      return label.charAt(0).toLocaleUpperCase(locale)+label.slice(1);
+    } catch { return tag; }
   };
   // Tracks saved before 0.7.40 may carry YouTube's "<target>-<source>" translation codes.
   const translation = /^(.+?)-([a-z]{2,3}(?:-(?:[A-Z]{2}|\d{3}|Han[st]))?)$/.exec(code);

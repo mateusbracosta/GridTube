@@ -85,8 +85,9 @@ NUMERIC_PREFS = {"max_duration", "auto_delete_days", "new_badge_days"}
 CHOICES = {"download_mode": {"compact", "original"},
            "quality": {"144", "240", "360", "480", "720", "1080", "1440", "2160", "4320", "best"},
            "lives": {"include", "exclude", "only"},
-           "shorts": {"include", "exclude", "only"}, "audio": {"original", "pt-BR", "en"},
-           "subtitles": {"none", "pt-BR", "en", "both"}}
+           "shorts": {"include", "exclude", "only"}}
+# Audio and subtitle preferences take any language tag the source can offer, plus these special values.
+LANGUAGE_PREFS = {"audio": {"original"}, "subtitles": {"none", "both"}}
 COLLECTION_ICONS = {"folder", "list", "book", "film", "music", "gamepad", "star", "compass", "tools"}
 # Use the publication day, falling back to the capture day for older/missing metadata.
 PUBLICATION_DATE = """COALESCE(CASE WHEN typeof(json_extract(metadata,'$.upload_date'))='text'
@@ -241,6 +242,8 @@ def preferences(data, partial=False):
             valid = type(value) is int and 0 <= value <= 1000000
         elif key == "auto_subtitles":
             valid = type(value) is bool
+        elif key in LANGUAGE_PREFS:
+            valid = isinstance(value, str) and (value in LANGUAGE_PREFS[key] or bool(collector.LANGUAGE_TAG.fullmatch(value)))
         else:
             valid = isinstance(value, str) and value in CHOICES[key]
         if not valid:

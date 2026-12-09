@@ -159,6 +159,7 @@ O Compose recria o container quando a configuração ou a imagem muda. A bibliot
 ## Uso
 
 - **Adicionar canal** consulta vídeos, Shorts e transmissões arquivadas. Em **Filtrar por playlist**, abra uma playlist do YouTube e selecione vídeos dela. **Carregar mais** e **Carregar todos** ampliam a lista. **Selecionar todos os resultados** cobre o filtro atual inteiro, inclusive itens ainda fora da lista visível. A seleção continua ao trocar de filtro ou playlist. **Título deve conter** define uma regra do canal, usada tanto na escolha manual quanto no acompanhamento automático. Os títulos são comparados sem distinção de caixa ou acentos.
+- **Áudio e legendas preferidos** aceitam qualquer idioma que o YouTube ofereça (cerca de cem), com os nomes no idioma da interface; Português (Brasil) e inglês deixaram de ser as únicas opções. Se o vídeo não tiver o idioma, o áudio usa o original e a legenda é tentada de novo ou aparece como aviso.
 - **Preferências globais** são o padrão. Em cada canal, escolha modo de download, limite de resolução, políticas de Shorts/Lives, áudio e legendas. As políticas valem para todas as novas capturas, inclusive seleção manual e links. Ao ativar acompanhamento, a primeira consulta registra a referência sem enfileirar o histórico. O acompanhamento consulta até 30 itens recentes de cada aba por ciclo, a cada 15 minutos.
 - **Baixar por link** pode guardar em um canal ou em **Avulsos**. Em **Opções para este vídeo**, escolha modo de download, limite de resolução, áudio e legendas. Os campos deixados em **Usar padrão** herdam as preferências do canal ou os padrões globais. Em **Downloads**, use **Editar opções e tentar novamente** para ajustar uma tentativa que falhou. **Tentar novamente** reutiliza as escolhas individuais já feitas. Abra o menu de organização de um vídeo para mover a pasta para outro canal, criar um canal local e já mover o vídeo, ou criar/adicionar a uma playlist. Uma playlist aponta para o vídeo da biblioteca, com uma única cópia física.
 - O seletor de **idioma**, na barra superior, troca a interface naquele navegador entre português do Brasil, inglês, espanhol, alemão, francês, italiano, russo, japonês, coreano e chinês simplificado. Textos ausentes numa tradução aparecem em inglês. O player local oferece legendas, capítulos quando disponíveis e retomada de posição. O YouTube pode recusar por um tempo legendas traduzidas automaticamente (HTTP 429); o player marca a faixa com erro e o GridTube pede a legenda de novo sozinho após cerca de 15 minutos, 1 hora, 6 horas e 24 horas, mostrando a próxima tentativa. Você também pode tentar na hora.
@@ -253,7 +254,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.47
+docker save -o gridtube-image.tar gridtube:0.7.48
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
