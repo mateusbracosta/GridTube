@@ -144,6 +144,16 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             dependencies.probe(package.parent, "2026.1.3")
 
+    def test_stale_yt_dlp_installs_are_pruned(self):
+        root = self.archive.data / "dependencies" / "yt-dlp"
+        for name in ("2025.1.1", "2099.1.1", "install-abc", "notes"):
+            (root / name / "yt_dlp").mkdir(parents=True)
+        (root / "installed").write_text("2099.1.1\n", encoding="ascii")
+        dependencies.prune(self.archive.data, "2099.1.1")
+        self.assertEqual(sorted(path.name for path in root.iterdir()), ["2099.1.1", "installed", "notes"])
+        dependencies.prune(self.archive.data, None)
+        self.assertEqual(sorted(path.name for path in root.iterdir()), ["notes"])
+
 
     def test_unknown_public_host_is_rejected_without_credentials(self):
         self.assertEqual(self.client.get("/api/state", headers={"Host": "rebind.example:3987"}).status_code, 400)

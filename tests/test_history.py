@@ -1,3 +1,4 @@
+import io
 import json
 import tempfile
 import unittest
@@ -154,6 +155,25 @@ class WatchHistoryTests(unittest.TestCase):
         export = self.client.get("/api/system/backup").data.decode()
         tables = {json.loads(line).get("table") for line in export.splitlines()}
         self.assertTrue({"watch_session", "app_option"} <= tables)
+        row = next(json.loads(line)["row"] for line in export.splitlines() if json.loads(line).get("table") == "watch_session")
+        self.assertFalse(self.archive.validate_backup_row("watch_session", dict(row)))
+        for key, value in (("day", "2026-13-45"), ("id", "<script>"), ("hour", "21"), ("title", None), ("channel_id", "../x")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.archive.validate_backup_row("watch_session", {**row, key: value})
+        with self.assertRaises(ValueError):
+            self.archive.validate_backup_row("app_option", {"key": "other", "value": "on"})
+
+    def test_removing_an_entry_needs_a_real_day(self):
+        self.assertEqual(self.client.post("/api/history/remove", json={"day": "today", "video_id": "abcdefghijk"}).status_code, 400)
+
+    def test_insights_name_channels_and_videos_by_their_latest_copy(self):
+        self.report(day="2026-12-01")
+        with self.archive.db() as db:
+            db.execute("UPDATE watch_session SET title='Old title'")
+            db.execute("UPDATE video SET title='New title' WHERE id='abcdefghijk'")
+        self.report(day="2026-12-02", token="b1b2c3d4e5f6a1b2c3d4e5f6")
+        rewatched = self.client.get("/api/statistics/insights").json["rewatched"]
+        self.assertEqual(rewatched, [{"video_id": "abcdefghijk", "title": "New title", "days": 2}])
 
 
 if __name__ == "__main__":

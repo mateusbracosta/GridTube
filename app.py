@@ -576,6 +576,11 @@ class Archive:
                 row["state"] = "queued"
         elif table == "video":
             return self.validate_backup_video(row)
+        elif table == "watch_session":
+            checked_session_row(row)
+        elif table == "app_option":
+            if row["key"] != "watch_history" or row["value"] not in {"on", "off"}:
+                raise ValueError("backup_invalid")
         return False
 
     def validate_backup_video(self, row):
@@ -2333,7 +2338,7 @@ def create_app(data=None, root=None, workers=True):
     def remove_history_entry():
         data = local_change()
         day, video_id = data.get("day"), data.get("video_id")
-        if not isinstance(day, str) or not isinstance(video_id, str) or not collector.VIDEO_ID.fullmatch(video_id):
+        if not valid_day(day) or not isinstance(video_id, str) or not collector.VIDEO_ID.fullmatch(video_id):
             raise ValueError("invalid_history")
         with archive.db() as db:
             db.execute("DELETE FROM watch_session WHERE day=? AND video_id=?", (day, video_id))
@@ -2347,11 +2352,7 @@ def create_app(data=None, root=None, workers=True):
             if since is None:
                 db.execute("DELETE FROM watch_session")
             else:
-                try:
-                    parsed = datetime.strptime(since, "%Y-%m-%d")
-                except (TypeError, ValueError):
-                    raise ValueError("invalid_history")
-                if parsed.strftime("%Y-%m-%d") != since:
+                if not valid_day(since):
                     raise ValueError("invalid_history")
                 db.execute("DELETE FROM watch_session WHERE day>=?", (since,))
         return jsonify(ok=True)
@@ -2376,11 +2377,17 @@ def create_app(data=None, root=None, workers=True):
                 hours[row["hour"]] = row["seconds"]
             for row in db.execute("SELECT weekday, SUM(seconds) AS seconds FROM watch_session GROUP BY weekday"):
                 weekdays[row["weekday"]] = row["seconds"]
-            channels = [dict(row) for row in db.execute("""SELECT COALESCE(channel_id,'') AS channel_id,
-                    MAX(channel_name) AS name, SUM(seconds) AS seconds, COUNT(DISTINCT video_id) AS videos
-                FROM watch_session GROUP BY COALESCE(channel_id,'') HAVING SUM(seconds)>0 ORDER BY seconds DESC LIMIT 5""")]
-            rewatched = [dict(row) for row in db.execute("""SELECT video_id, MAX(title) AS title, COUNT(DISTINCT day) AS days
-                FROM watch_session GROUP BY video_id HAVING COUNT(DISTINCT day)>1 ORDER BY days DESC, MAX(ended_at) DESC LIMIT 5""")]
+            # Names come from the channel as it is now, or from the newest copy when it was deleted.
+            channels = [dict(row) for row in db.execute("""SELECT COALESCE(s.channel_id,'') AS channel_id,
+                    COALESCE(c.name,(SELECT x.channel_name FROM watch_session x WHERE x.channel_id IS s.channel_id
+                        ORDER BY x.ended_at DESC, x.rowid DESC LIMIT 1)) AS name,
+                    SUM(s.seconds) AS seconds, COUNT(DISTINCT s.video_id) AS videos
+                FROM watch_session s LEFT JOIN channel c ON c.id=s.channel_id
+                GROUP BY COALESCE(s.channel_id,'') HAVING SUM(s.seconds)>0 ORDER BY seconds DESC LIMIT 5""")]
+            rewatched = [dict(row) for row in db.execute("""SELECT s.video_id, (SELECT x.title FROM watch_session x
+                    WHERE x.video_id=s.video_id ORDER BY x.ended_at DESC, x.rowid DESC LIMIT 1) AS title, COUNT(DISTINCT s.day) AS days
+                FROM watch_session s GROUP BY s.video_id HAVING COUNT(DISTINCT s.day)>1
+                ORDER BY days DESC, MAX(s.ended_at) DESC LIMIT 5""")]
             totals = db.execute("""SELECT COUNT(*) AS sessions, COALESCE(SUM(seconds),0) AS seconds FROM watch_session""").fetchone()
             completion = db.execute("""SELECT AVG(MIN(1.0, final / duration)) FROM (
                     SELECT video_id, duration, MAX(CASE WHEN completed=1 THEN duration ELSE end_position END) AS final
@@ -3212,7 +3219,6 @@ CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'se
                            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
-# Waitress settings shared by the container entry point and the stalled-client tests.
 SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{8,40}")
 HISTORY_PAGE = 40
 
@@ -3229,6 +3235,26 @@ def session_fields(data):
             or type(position) not in (int, float) or not 0 <= position <= 1000000 or math.isnan(position)):
         raise ValueError("invalid_watch_time")
     return {"token": token, "video_id": video_id, "hour": hour, "weekday": weekday, "position": float(position)}
+
+
+def valid_day(value):
+    try:
+        return isinstance(value, str) and datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d") == value
+    except ValueError:
+        return False
+
+
+def checked_session_row(row):
+    """Reject restored history rows that the history page could not render safely."""
+    integers = ("hour", "weekday", "started_at", "ended_at", "seconds", "normal_seconds", "duration", "completed")
+    if (not isinstance(row["id"], str) or not SESSION_TOKEN.fullmatch(row["id"])
+            or not isinstance(row["video_id"], str) or not collector.VIDEO_ID.fullmatch(row["video_id"])
+            or not valid_day(row["day"]) or any(type(row[key]) is not int for key in integers)
+            or type(row["end_position"]) not in (int, float)
+            or not isinstance(row["title"], str) or len(row["title"]) > 1000
+            or not isinstance(row["channel_name"], str) or len(row["channel_name"]) > 1000
+            or not (row["channel_id"] is None or (isinstance(row["channel_id"], str) and re.fullmatch(r"[a-f0-9]{10}", row["channel_id"])))):
+        raise ValueError("backup_invalid")
 
 
 def history_enabled(db):
@@ -3261,6 +3287,7 @@ def record_session(db, fields, day, seconds, normal_seconds, completed):
          fields["position"], int(completed)))
 
 
+# Waitress settings shared by the container entry point and the stalled-client tests.
 SERVER_OPTIONS = {"threads": 16}
 
 

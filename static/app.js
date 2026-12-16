@@ -1054,9 +1054,9 @@ function historyItem(entry) {
     link?"":esc(t("historyRemoved"))].filter(Boolean).join(" · ");
   const title=esc(entry.title);
   return `<article class="history-item ${link?"":"gone"}">
-    ${link?`<a href="/watch/${entry.video_id}" class="history-thumb" data-action="watch" data-value="${entry.video_id}" aria-label="${esc(`${t("play")}: ${entry.title}`)}">${picture}<span class="play">${icon("play")}</span></a>`
+    ${link?`<a href="/watch/${esc(entry.video_id)}" class="history-thumb" data-action="watch" data-value="${esc(entry.video_id)}" aria-label="${esc(`${t("play")}: ${entry.title}`)}">${picture}<span class="play">${icon("play")}</span></a>`
       :`<span class="history-thumb no-thumb" aria-hidden="true"></span>`}
-    <div class="history-info">${link?`<a href="/watch/${entry.video_id}" class="history-title" data-action="watch" data-value="${entry.video_id}">${title}</a>`
+    <div class="history-info">${link?`<a href="/watch/${esc(entry.video_id)}" class="history-title" data-action="watch" data-value="${esc(entry.video_id)}">${title}</a>`
       :`<span class="history-title">${title}</span>`}<span class="history-meta">${details}</span></div>
     ${btn("removeHistory",t("historyRemove"),"close","icon-only flat",`${entry.day}|${entry.video_id}`)}</article>`;
 }
@@ -1099,9 +1099,9 @@ function habitsSection(insights) {
   const cards=[[t("currentStreak"),formatDayCount(currentStreak(insights.streak_days))],[t("longestStreak"),formatDayCount(insights.longest_streak)],
     ...insights.average_completion===null?[]:[[t("averageWatched"),`${Math.round(insights.average_completion*100)}%`]]];
   const hourly=hasSessions?`<h3>${t("whenYouWatch")}</h3><div class="habit-chart">
-    <div class="habit-bars" role="img">${insights.by_hour.map((value,hour)=>`<span class="habit-bar" title="${esc(`${String(hour).padStart(2,"0")}:00 · ${formatWatchTime(value)}`)}"><i style="height:${Math.round(value/Math.max(1,...insights.by_hour)*100)}%"></i></span>`).join("")}</div>
+    <div class="habit-bars" role="img" aria-label="${esc(t("whenYouWatch"))}">${insights.by_hour.map((value,hour)=>`<span class="habit-bar" title="${esc(`${String(hour).padStart(2,"0")}:00 · ${formatWatchTime(value)}`)}"><i style="height:${Math.round(value/Math.max(1,...insights.by_hour)*100)}%"></i></span>`).join("")}</div>
     <div class="habit-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div></div>
-    <div class="habit-chart weekdays"><div class="habit-bars" role="img">${insights.by_weekday.map((value,day)=>`<span class="habit-bar" title="${esc(`${weekdayName(day)} · ${formatWatchTime(value)}`)}"><i style="height:${Math.round(value/Math.max(1,...insights.by_weekday)*100)}%"></i></span>`).join("")}</div>
+    <div class="habit-chart weekdays"><div class="habit-bars" role="img" aria-label="${esc(t("whenYouWatch"))}">${insights.by_weekday.map((value,day)=>`<span class="habit-bar" title="${esc(`${weekdayName(day)} · ${formatWatchTime(value)}`)}"><i style="height:${Math.round(value/Math.max(1,...insights.by_weekday)*100)}%"></i></span>`).join("")}</div>
     <div class="habit-axis">${insights.by_weekday.map((_,day)=>`<span>${esc(weekdayName(day))}</span>`).join("")}</div></div>`:"";
   const channels=insights.top_channels.length?`<div><h3>${t("topChannels")}</h3><ol class="habit-list">${insights.top_channels.map(channel=>
     `<li><span>${esc(channel.name||t("inbox"))}</span><strong>${formatWatchTime(channel.seconds)}</strong></li>`).join("")}</ol></div>`:"";
@@ -2022,10 +2022,13 @@ function automaticRetryLabel(at, now) {
   return `${t("autoRetryAt")} ${sameDay?when.toLocaleTimeString(locale,time):when.toLocaleString(locale,{day:"2-digit",month:"2-digit",...time})}`;
 }
 
+// One formatter per interface language; building one per name made the long language menus slow.
+const languageNames = new Map();
 function languageName(code) {
   const name = tag => {
     try {
-      const label=new Intl.DisplayNames([locale],{type:"language"}).of(tag) || tag;
+      if (!languageNames.has(locale)) languageNames.set(locale,new Intl.DisplayNames([locale],{type:"language"}));
+      const label=languageNames.get(locale).of(tag) || tag;
       return label.charAt(0).toLocaleUpperCase(locale)+label.slice(1);
     } catch { return tag; }
   };
@@ -2878,7 +2881,9 @@ async function act(action,value) {
     }
     case "addChannel":
       simple("addChannel",field("channelUrl","","required type=url"),"startScan",async data=>{
-        const {source}=await api("/scans","POST",{url:data.get("channelUrl")});openCatalog(source);
+        const {source}=await api("/scans","POST",{url:data.get("channelUrl")});
+        // A channel that is already in the library opens its own catalog instead of failing on save.
+        openCatalog(source,state.channels.find(channel=>channel.source===source));
       });break;
     case "localChannel": editChannel();break;
     case "edit": editChannel(channelOf(value));break;

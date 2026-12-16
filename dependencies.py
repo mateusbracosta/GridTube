@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,9 +53,25 @@ def probe(path, selected):
                    capture_output=True, text=True, errors="replace", check=True, timeout=30)
 
 
+def prune(data, keep):
+    """Remove leftovers of interrupted installs and versions that are no longer used."""
+    root = Path(data) / "dependencies" / "yt-dlp"
+    if not root.is_dir():
+        return
+    for path in root.iterdir():
+        if path.is_symlink() or not path.is_dir() or path.name == keep:
+            continue
+        if path.name.startswith("install-") or STABLE_VERSION.fullmatch(path.name):
+            shutil.rmtree(path, ignore_errors=True)
+    if keep is None:
+        (root / "installed").unlink(missing_ok=True)
+
+
 def activate(data):
     try:
         selected = installed(data)
+        # A version that is not newer than the image's own copy is never loaded again.
+        prune(data, selected if selected and order(selected) > order(BUNDLED) else None)
         if selected and order(selected) > order(BUNDLED):
             path = Path(data).resolve() / "dependencies" / "yt-dlp" / selected
             probe(path, selected)
