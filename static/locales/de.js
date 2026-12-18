@@ -22,7 +22,7 @@ export default {
   progressPrepare: "Download wird vorbereitet",
   progressVideo: "Video wird geladen",
   progressAudio: "Audio wird geladen",
-  progressMux: "Datei wird zusammengeführt",
+  progressMux: "Video und Ton werden zusammengeführt",
   progressThumbnail: "Vorschaubild wird erstellt",
   progressPublish: "Wird in der Mediathek gespeichert",
   progressEstimate: "geschätzt",

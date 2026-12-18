@@ -10,110 +10,122 @@ Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet
 
 ![Biblioteca com vídeos adicionados recentemente](docs/screenshots/library.png)
 
+![Player com a lista A seguir](docs/screenshots/player.png)
+
+![Estatísticas e hábitos de visualização](docs/screenshots/statistics.png)
+
 <details>
-<summary>Mais capturas</summary>
+<summary>Modo claro</summary>
 
-<img src="docs/screenshots/channel.png" alt="Página do canal com perfil e vídeos" width="900">
+<img src="docs/screenshots/light/library.png" alt="Biblioteca com vídeos adicionados recentemente (modo claro)" width="900">
 
-<img src="docs/screenshots/channel-playlists.png" alt="Playlists do canal no YouTube" width="900">
+<img src="docs/screenshots/light/library-empty.png" alt="Biblioteca vazia no primeiro uso (modo claro)" width="900">
 
-<img src="docs/screenshots/player.png" alt="Player local" width="900">
+<img src="docs/screenshots/light/player.png" alt="Player com a lista A seguir (modo claro)" width="900">
 
-<img src="docs/screenshots/player-settings.png" alt="Menu de configurações do player" width="900">
+<img src="docs/screenshots/light/player-theater.png" alt="Player no modo cinema (modo claro)" width="900">
 
-<img src="docs/screenshots/history.png" alt="Histórico de reprodução agrupado por dia" width="900">
+<img src="docs/screenshots/light/player-settings-menu.png" alt="Menu de configurações do player (modo claro)" width="420">
 
-<img src="docs/screenshots/history-paused.png" alt="Histórico pausado" width="900">
+<img src="docs/screenshots/light/statistics.png" alt="Estatísticas e hábitos de visualização (modo claro)" width="900">
 
-<img src="docs/screenshots/history-mobile.png" alt="Histórico no celular" width="390">
+<img src="docs/screenshots/light/statistics-empty.png" alt="Estatísticas antes de assistir algo (modo claro)" width="900">
 
-<img src="docs/screenshots/statistics.png" alt="Estatísticas e hábitos de visualização" width="900">
+<img src="docs/screenshots/light/watched-history.png" alt="Histórico de reprodução agrupado por dia (modo claro)" width="900">
 
-<img src="docs/screenshots/settings.png" alt="Configurações de download" width="900">
+<img src="docs/screenshots/light/watched-history-empty.png" alt="Histórico vazio (modo claro)" width="900">
 
-<img src="docs/screenshots/library-light.png" alt="Biblioteca no modo claro" width="900">
+<img src="docs/screenshots/light/ignored-empty.png" alt="Página Ignorados (modo claro)" width="900">
 
-<img src="docs/screenshots/mobile.png" alt="Biblioteca no celular" width="390">
+<img src="docs/screenshots/light/unfiled-empty.png" alt="Página Avulsos (modo claro)" width="900">
+
+<img src="docs/screenshots/light/downloads-queue.png" alt="Fila de downloads em andamento (modo claro)" width="900">
+
+<img src="docs/screenshots/light/downloads-empty.png" alt="Fila de downloads vazia (modo claro)" width="900">
+
+<img src="docs/screenshots/light/add-channel.png" alt="Adicionar canal com as preferências do canal (modo claro)" width="900">
+
+<img src="docs/screenshots/light/add-channel-catalog.png" alt="Escolha de vídeos no catálogo do canal (modo claro)" width="900">
+
+<img src="docs/screenshots/light/settings-downloads.png" alt="Configurações de download (modo claro)" width="900">
+
+<img src="docs/screenshots/light/settings-interface.png" alt="Configurações de interface (modo claro)" width="900">
+
+<img src="docs/screenshots/light/settings-system.png" alt="Configurações do sistema (modo claro)" width="900">
+
+<img src="docs/screenshots/light/language-menu.png" alt="Menu de idioma da interface (modo claro)" width="420">
 
 </details>
 
 <details>
-<summary>App vazio (primeiro uso)</summary>
+<summary>Modo escuro</summary>
 
-<img src="docs/screenshots/empty-library.png" alt="Biblioteca vazia no primeiro uso" width="900">
+<img src="docs/screenshots/dark/library.png" alt="Biblioteca com vídeos adicionados recentemente (modo escuro)" width="900">
 
-<img src="docs/screenshots/empty-add-channel.png" alt="Diálogo de adicionar canal" width="900">
+<img src="docs/screenshots/dark/library-unwatched.png" alt="Biblioteca antes de assistir algo (modo escuro)" width="900">
 
-<img src="docs/screenshots/empty-download-link.png" alt="Diálogo de baixar link" width="900">
+<img src="docs/screenshots/dark/library-empty.png" alt="Biblioteca vazia no primeiro uso (modo escuro)" width="900">
 
-<img src="docs/screenshots/empty-downloads.png" alt="Fila de downloads vazia" width="900">
+<img src="docs/screenshots/dark/channel.png" alt="Página do canal com banner, perfil e vídeos (modo escuro)" width="900">
 
-<img src="docs/screenshots/empty-statistics.png" alt="Estatísticas antes de assistir algo" width="900">
+<img src="docs/screenshots/dark/player.png" alt="Player com a lista A seguir (modo escuro)" width="900">
 
-<img src="docs/screenshots/empty-settings-system.png" alt="Configurações do sistema" width="900">
+<img src="docs/screenshots/dark/player-theater.png" alt="Player no modo cinema (modo escuro)" width="900">
 
-<img src="docs/screenshots/empty-library-light.png" alt="Biblioteca vazia no modo claro" width="900">
+<img src="docs/screenshots/dark/player-settings-menu.png" alt="Menu de configurações do player (modo escuro)" width="420">
+
+<img src="docs/screenshots/dark/statistics.png" alt="Estatísticas e hábitos de visualização (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/statistics-empty.png" alt="Estatísticas antes de assistir algo (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/watched-history.png" alt="Histórico de reprodução agrupado por dia (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/watched-history-empty.png" alt="Histórico vazio (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/ignored-empty.png" alt="Página Ignorados (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/unfiled-empty.png" alt="Página Avulsos (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/downloads-queue.png" alt="Fila de downloads em andamento (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/downloads-empty.png" alt="Fila de downloads vazia (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/add-channel-catalog.png" alt="Escolha de vídeos no catálogo do canal (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/add-channel-checking-resolutions.png" alt="Verificação das resoluções dos vídeos marcados (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/settings-downloads.png" alt="Configurações de download (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/settings-interface.png" alt="Configurações de interface (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/settings-system.png" alt="Configurações do sistema (modo escuro)" width="900">
+
+<img src="docs/screenshots/dark/language-menu.png" alt="Menu de idioma da interface (modo escuro)" width="420">
+
+</details>
+
+<details>
+<summary>Celular e outros diálogos</summary>
+
+<img src="docs/screenshots/mobile-library.png" alt="Biblioteca no celular" width="390">
 
 <img src="docs/screenshots/empty-mobile.png" alt="Biblioteca vazia no celular" width="390">
-
-</details>
-
-<details>
-<summary>Configurações, opções e estatísticas</summary>
-
-<img src="docs/screenshots/config-downloads.png" alt="Configurações de download" width="900">
-
-<img src="docs/screenshots/config-interface.png" alt="Configurações de interface" width="900">
-
-<img src="docs/screenshots/config-system-expanded.png" alt="Configurações do sistema com Limpar dados aberto" width="900">
-
-<img src="docs/screenshots/options-new-playlist.png" alt="Diálogo de nova playlist" width="900">
-
-<img src="docs/screenshots/page-ignored.png" alt="Página Ignorados" width="900">
-
-<img src="docs/screenshots/page-statistics.png" alt="Estatísticas numa instalação limpa" width="900">
-
-<img src="docs/screenshots/page-statistics-light.png" alt="Estatísticas no modo claro" width="900">
-
-<img src="docs/screenshots/config-downloads-light.png" alt="Configurações de download no modo claro" width="900">
 
 <img src="docs/screenshots/mobile-sidebar.png" alt="Barra lateral no celular" width="390">
 
 <img src="docs/screenshots/mobile-settings.png" alt="Configurações no celular" width="390">
 
+<img src="docs/screenshots/mobile-settings-system.png" alt="Configurações do sistema no celular" width="390">
+
+<img src="docs/screenshots/mobile-statistics.png" alt="Estatísticas no celular" width="390">
+
+<img src="docs/screenshots/options-new-playlist.png" alt="Diálogo de nova playlist" width="900">
+
+<img src="docs/screenshots/page-watched-marked.png" alt="Vídeos marcados como assistidos" width="900">
+
 </details>
 
-As capturas mostram vídeos públicos do canal [Blender Studio](https://www.youtube.com/@BlenderStudio), salvos numa biblioteca de teste, com a interface em inglês.
-
-Etiquete canais e playlists e filtre a biblioteca por etiqueta. Adicione uma descrição às playlists. O tema escuro é o padrão; o botão de sol/lua na barra superior troca para o modo claro, e a escolha fica salva neste navegador. Em Configurações → Interface, escolha também o tema, cartões compactos/confortáveis e avanço automático da playlist, que para no último vídeo. Os dois temas usam os mesmos tamanhos de botões, campos, títulos e filtros. No celular, o menu lateral escurece o restante da tela e fecha ao tocar fora dele; Estatísticas mostra os períodos em duas colunas.
-
-O endereço padrão é `127.0.0.1:3987`. Para usar na rede local, configure `GRIDTUBE_BIND` com o IP do computador. A autenticação HTTP Basic opcional protege interface, API e mídia: defina uma chave aleatória longa em `GRIDTUBE_API_KEY` no `.env`. O navegador solicitará usuário `gridtube` e senha igual à chave. Fora da rede local, use VPN ou HTTPS por proxy reverso. O proxy deve sobrescrever `X-Forwarded-Proto` e `X-Forwarded-Host` com os valores públicos da requisição.
-
-Sem `GRIDTUBE_API_KEY`, o GridTube só responde a requisições endereçadas a um IP, `localhost`, um nome sem domínio ou um sufixo local (`.local`, `.lan`, `.home.arpa`, `.internal`, `.localhost`). Isso bloqueia DNS rebinding a partir de sites. Se acessar por outro nome, inclua-o em `GRIDTUBE_ALLOWED_HOSTS` (separado por vírgulas; um ponto inicial como `.exemplo.com` libera subdomínios; `*` desativa a verificação). As respostas proíbem incorporação em frames e detecção de tipo MIME. O serviço do Compose remove as capacidades Linux, exceto as de posse e acesso a arquivos, e ativa `no-new-privileges`. Trechos de vídeo (requisições `Range`) são enviados pelo laço de eventos do servidor, então players pausados ou clientes que param de ler não prendem as threads de atendimento.
-
-Clique no logo GridTube para voltar à biblioteca de outra tela. Se já estiver na biblioteca, o clique recarrega a página. O símbolo vermelho de grade e reprodução aparece no app e no favicon do navegador.
-
-Biblioteca, canais, Avulsos, playlists, Assistidos e Ignorados têm as abas **Vídeos**, **Shorts** e **Lives**, com Vídeos como padrão. Canais do YouTube têm também a aba **Playlists**, com as playlists que o canal publicou, capa e quantos vídeos de cada uma já estão salvos. Abra uma para ver só os vídeos salvos dela, **Baixar os que faltam** (abre a seleção já filtrada) ou **Fixar nas playlists**: a playlist passa a aparecer nas playlists do app e recebe sozinha os vídeos dela que forem baixados depois. **Desafixar** remove só a playlist do app; os vídeos continuam na biblioteca. Essa aba não altera as playlists criadas no app. Voltar do player preserva aba, página e filtros. O seletor **Mais recentes primeiro / Mais antigos primeiro** usa a publicação, com fallback à captura, e salva a escolha neste navegador. As abas filtram a exibição sem alterar vínculos de playlists ou arquivos.
-
-Em cada aba há **Todos, Novos, Hoje, Esta semana, Não assistidos e Em andamento**. Os filtros podem ser combinados para refinar o resultado; Todos limpa os demais. Hoje/Esta semana usam a publicação e a data local do navegador, com semana iniciando na segunda-feira. Em andamento reúne downloads aguardando/ativos e vídeos parcialmente assistidos. Todos é o padrão e mantém os assistidos visíveis.
-
-Ações do canal, abas, filtros e seletor de ordem usam controles arredondados e compactos de 28 pixels, cantos consistentes e ícones de traço pequenos, com seleção discreta.
-
-Downloads selecionados aparecem imediatamente como cards no canal e na biblioteca, com título, prévia da capa, estado da fila e progresso medido. Erros aparecem no card e em Downloads, com repetir e lixeira para cancelar. A prévia dos pendentes vem do YouTube quando há internet; vídeos concluídos usam capas locais salvas. Não é inventada porcentagem quando a fase não permite medi-la.
-
-No menu do vídeo, use **Marcar como assistido / Marcar como não assistido**. Concluir a reprodução também marca como assistido. A aba lateral **Assistidos** reúne esses vídeos. O antigo menu Continuar assistindo passou a **Ignorados**: **Ignorar vídeo** oculta um vídeo salvo das listas comuns e sugestões, preservando arquivos, progresso, canal e vínculos com playlists. Em Ignorados, **Voltar à biblioteca** desfaz a ação. Links diretos e exportações continuam disponíveis.
-
-Quando o acompanhamento de um canal baixa automaticamente um vídeo novo, o card mostra **Novo** até você abri-lo. Downloads manuais e vídeos já existentes ficam sem o selo. Abrir remove o selo de forma persistente para esta biblioteca compartilhada, mesmo sem reproduzir. **Duração do selo Novo (dias)** tem padrão **Até abrir o vídeo** (vazio ou 0); um número personalizado faz o selo sumir antes se o prazo vencer. Marcar como assistido também remove Novo.
-
-Em **Configurações → Downloads**, **Shorts** e **Lives** controlam todas as novas capturas: seleção manual, link, nova tentativa e acompanhamento automático. Cada canal pode substituir a escolha global. **Não baixar** bloqueia aquele tipo sem excluir vídeos, legendas, áudios ou progresso já salvos. **Somente Shorts** também bloqueia vídeos comuns e lives. Itens aguardando na fila são conferidos com as preferências atuais antes de iniciar; os bloqueados mostram o motivo e podem ser tentados novamente após alterar a preferência. Transferências já iniciadas não são canceladas à força. As regras de download são independentes das opções de exibição em Interface.
-
-Os dois seletores oferecem **Permitir / Não baixar / Somente**, com o nome do tipo explícito. **Somente Lives** baixa apenas gravações de lives. Se os dois tipos estiverem em Somente, permite a união: Shorts e Lives, sem vídeos comuns.
-
-**Duração máxima do vídeo (minutos)** começa em **Sem limite** (vazio ou 0) e aceita um número inteiro personalizado. O canal pode herdar o teto global ou usar 0 para não limitar. **Excluir automaticamente do disco após (dias)** começa em **Nunca** (vazio ou 0). Um valor personalizado apaga definitivamente bundles vencidos, arquivos auxiliares e seus registros no catálogo, inclusive vídeos ignorados. O prazo começa na conclusão do download; acervos antigos sem esse horário usam a data da captura. A conferência é periódica, em lotes, e respeita arquivos em exportação/preparação para reprodução. Essa configuração é global; atividades e falhas aparecem em Sistema.
-
-O teto de duração também filtra o catálogo de seleção do canal, suas contagens e Selecionar todos os resultados. Com teto ativo, candidatos sem duração confirmada ficam fora até ser possível confirmá-la. Vídeos já salvos continuam acessíveis. Os campos de download têm controles alinhados; explicações adicionais podem ser abertas em Ajuda sobre downloads.
-
-Em **Configurações → Interface**, **Nunca exibir Shorts** e **Nunca exibir lives** ocultam suas abas e conteúdos na biblioteca, canais, playlists, Avulsos, Assistidos, Ignorados e sugestões. As escolhas são salvas neste navegador e não afetam downloads ou arquivos. As filas de downloads e removidos continuam visíveis para gerenciamento.
+As capturas mostram vídeos públicos de gameplay salvos numa biblioteca de teste.
 
 ## Rodar no Docker
 
@@ -258,7 +270,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.52
+docker save -o gridtube-image.tar gridtube:0.7.53
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~

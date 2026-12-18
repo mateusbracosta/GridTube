@@ -21,7 +21,7 @@ const translations = {
   progressPrepare: ["Preparando download","Preparing download"],
   progressVideo: ["Baixando vídeo","Downloading video"],
   progressAudio: ["Baixando áudio","Downloading audio"],
-  progressMux: ["Montando o arquivo","Muxing the file"],
+  progressMux: ["Juntando vídeo e áudio","Joining video and audio"],
   progressThumbnail: ["Gerando miniatura","Generating thumbnail"],
   progressPublish: ["Salvando na biblioteca","Saving to library"],
   progressEstimate: ["estimado","estimated"],

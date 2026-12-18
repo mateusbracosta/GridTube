@@ -16,80 +16,122 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 
 ![Library with recently added videos](docs/screenshots/library.png)
 
+![Player with the Up next list](docs/screenshots/player.png)
+
+![Watch statistics and habits](docs/screenshots/statistics.png)
+
 <details>
-<summary>More screenshots</summary>
+<summary>Light mode</summary>
 
-<img src="docs/screenshots/channel.png" alt="Channel page with profile and videos" width="900">
+<img src="docs/screenshots/light/library.png" alt="Library with recently added videos (light mode)" width="900">
 
-<img src="docs/screenshots/channel-playlists.png" alt="A channel's YouTube playlists" width="900">
+<img src="docs/screenshots/light/library-empty.png" alt="Empty library on first run (light mode)" width="900">
 
-<img src="docs/screenshots/player.png" alt="Local player" width="900">
+<img src="docs/screenshots/light/player.png" alt="Player with the Up next list (light mode)" width="900">
 
-<img src="docs/screenshots/player-settings.png" alt="Player settings menu" width="900">
+<img src="docs/screenshots/light/player-theater.png" alt="Player in theater mode (light mode)" width="900">
 
-<img src="docs/screenshots/history.png" alt="Watch history grouped by day" width="900">
+<img src="docs/screenshots/light/player-settings-menu.png" alt="Player settings menu (light mode)" width="420">
 
-<img src="docs/screenshots/history-paused.png" alt="Watch history paused" width="900">
+<img src="docs/screenshots/light/statistics.png" alt="Watch statistics and habits (light mode)" width="900">
 
-<img src="docs/screenshots/history-mobile.png" alt="Watch history on a phone" width="390">
+<img src="docs/screenshots/light/statistics-empty.png" alt="Statistics before watching anything (light mode)" width="900">
 
-<img src="docs/screenshots/statistics.png" alt="Watch statistics and habits" width="900">
+<img src="docs/screenshots/light/watched-history.png" alt="Watch history grouped by day (light mode)" width="900">
 
-<img src="docs/screenshots/settings.png" alt="Download settings" width="900">
+<img src="docs/screenshots/light/watched-history-empty.png" alt="Empty watch history (light mode)" width="900">
 
-<img src="docs/screenshots/library-light.png" alt="Library in light mode" width="900">
+<img src="docs/screenshots/light/ignored-empty.png" alt="Ignored page (light mode)" width="900">
 
-<img src="docs/screenshots/mobile.png" alt="Library on a phone" width="390">
+<img src="docs/screenshots/light/unfiled-empty.png" alt="Unfiled page (light mode)" width="900">
+
+<img src="docs/screenshots/light/downloads-queue.png" alt="Download queue in progress (light mode)" width="900">
+
+<img src="docs/screenshots/light/downloads-empty.png" alt="Empty download queue (light mode)" width="900">
+
+<img src="docs/screenshots/light/add-channel.png" alt="Add channel with channel preferences (light mode)" width="900">
+
+<img src="docs/screenshots/light/add-channel-catalog.png" alt="Choosing videos from a channel catalog (light mode)" width="900">
+
+<img src="docs/screenshots/light/settings-downloads.png" alt="Download settings (light mode)" width="900">
+
+<img src="docs/screenshots/light/settings-interface.png" alt="Interface settings (light mode)" width="900">
+
+<img src="docs/screenshots/light/settings-system.png" alt="System settings (light mode)" width="900">
+
+<img src="docs/screenshots/light/language-menu.png" alt="Interface language menu (light mode)" width="420">
 
 </details>
 
 <details>
-<summary>Empty app (first run)</summary>
+<summary>Dark mode</summary>
 
-<img src="docs/screenshots/empty-library.png" alt="Empty library on first run" width="900">
+<img src="docs/screenshots/dark/library.png" alt="Library with recently added videos (dark mode)" width="900">
 
-<img src="docs/screenshots/empty-add-channel.png" alt="Add channel dialog" width="900">
+<img src="docs/screenshots/dark/library-unwatched.png" alt="Library before anything was watched (dark mode)" width="900">
 
-<img src="docs/screenshots/empty-download-link.png" alt="Download link dialog" width="900">
+<img src="docs/screenshots/dark/library-empty.png" alt="Empty library on first run (dark mode)" width="900">
 
-<img src="docs/screenshots/empty-downloads.png" alt="Empty download queue" width="900">
+<img src="docs/screenshots/dark/channel.png" alt="Channel page with banner, profile and videos (dark mode)" width="900">
 
-<img src="docs/screenshots/empty-statistics.png" alt="Statistics before watching anything" width="900">
+<img src="docs/screenshots/dark/player.png" alt="Player with the Up next list (dark mode)" width="900">
 
-<img src="docs/screenshots/empty-settings-system.png" alt="System settings" width="900">
+<img src="docs/screenshots/dark/player-theater.png" alt="Player in theater mode (dark mode)" width="900">
 
-<img src="docs/screenshots/empty-library-light.png" alt="Empty library in light mode" width="900">
+<img src="docs/screenshots/dark/player-settings-menu.png" alt="Player settings menu (dark mode)" width="420">
+
+<img src="docs/screenshots/dark/statistics.png" alt="Watch statistics and habits (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/statistics-empty.png" alt="Statistics before watching anything (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/watched-history.png" alt="Watch history grouped by day (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/watched-history-empty.png" alt="Empty watch history (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/ignored-empty.png" alt="Ignored page (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/unfiled-empty.png" alt="Unfiled page (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/downloads-queue.png" alt="Download queue in progress (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/downloads-empty.png" alt="Empty download queue (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/add-channel-catalog.png" alt="Choosing videos from a channel catalog (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/add-channel-checking-resolutions.png" alt="Checking the selected videos' resolutions (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/settings-downloads.png" alt="Download settings (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/settings-interface.png" alt="Interface settings (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/settings-system.png" alt="System settings (dark mode)" width="900">
+
+<img src="docs/screenshots/dark/language-menu.png" alt="Interface language menu (dark mode)" width="420">
+
+</details>
+
+<details>
+<summary>Phone and other dialogs</summary>
+
+<img src="docs/screenshots/mobile-library.png" alt="Library on a phone" width="390">
 
 <img src="docs/screenshots/empty-mobile.png" alt="Empty library on a phone" width="390">
-
-</details>
-
-<details>
-<summary>Settings, options and statistics</summary>
-
-<img src="docs/screenshots/config-downloads.png" alt="Download settings" width="900">
-
-<img src="docs/screenshots/config-interface.png" alt="Interface settings" width="900">
-
-<img src="docs/screenshots/config-system-expanded.png" alt="System settings with Clear app data open" width="900">
-
-<img src="docs/screenshots/options-new-playlist.png" alt="New playlist dialog" width="900">
-
-<img src="docs/screenshots/page-ignored.png" alt="Ignored page" width="900">
-
-<img src="docs/screenshots/page-statistics.png" alt="Statistics on a clean install" width="900">
-
-<img src="docs/screenshots/page-statistics-light.png" alt="Statistics in light mode" width="900">
-
-<img src="docs/screenshots/config-downloads-light.png" alt="Download settings in light mode" width="900">
 
 <img src="docs/screenshots/mobile-sidebar.png" alt="Sidebar on a phone" width="390">
 
 <img src="docs/screenshots/mobile-settings.png" alt="Settings on a phone" width="390">
 
+<img src="docs/screenshots/mobile-settings-system.png" alt="System settings on a phone" width="390">
+
+<img src="docs/screenshots/mobile-statistics.png" alt="Statistics on a phone" width="390">
+
+<img src="docs/screenshots/options-new-playlist.png" alt="New playlist dialog" width="900">
+
+<img src="docs/screenshots/page-watched-marked.png" alt="Videos marked as watched" width="900">
+
 </details>
 
-Screenshots show public videos from the [Blender Studio](https://www.youtube.com/@BlenderStudio) channel, saved in a test library.
+Screenshots show public gameplay videos saved in a test library.
 
 ## Run with Docker
 
@@ -172,7 +214,7 @@ Channel profiles prefer the app's selected language and the browser's regional p
 
 Under **Organize video**, the channel and playlist selectors include **Create a new channel…** and **Create a new playlist…**. Saving the creation form moves or adds the current video automatically. Deletion actions have red styling and trash icons; disk-erasure confirmations use solid red buttons.
 
-Use **Cancel** to remove a queued item or interrupt a download and its muxing process. An active item shows **Cancelling…** until the process stops and its temporary files are cleared. An in-flight network request may need to finish first. **Remove attempt** clears a failed task from the list. You can add the video again later.
+Use **Cancel** to remove a queued item or interrupt a download, including the step that joins its video and audio. An active item shows **Cancelling…** until the process stops and its temporary files are cleared. An in-flight network request may need to finish first. **Remove attempt** clears a failed task from the list. You can add the video again later.
 
 In the **Audio track** and **Subtitles/CC** submenus, use the trash button next to an extra track to delete its file from disk. The trash button next to a failed attempt clears the attempt. Video cards use the saved YouTube thumbnail when available and keep the watch position for the progress bar and playback resume.
 

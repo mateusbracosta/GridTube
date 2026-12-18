@@ -22,7 +22,7 @@ export default {
   progressPrepare: "ダウンロードを準備中",
   progressVideo: "動画をダウンロード中",
   progressAudio: "音声をダウンロード中",
-  progressMux: "ファイルを結合中",
+  progressMux: "映像と音声を結合中",
   progressThumbnail: "サムネイルを作成中",
   progressPublish: "ライブラリに保存中",
   progressEstimate: "推定",

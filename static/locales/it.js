@@ -22,7 +22,7 @@ export default {
   progressPrepare: "Preparazione del download",
   progressVideo: "Download del video",
   progressAudio: "Download dell’audio",
-  progressMux: "Unione del file",
+  progressMux: "Unione di video e audio",
   progressThumbnail: "Creazione della miniatura",
   progressPublish: "Salvataggio nella libreria",
   progressEstimate: "stimato",

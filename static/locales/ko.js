@@ -22,7 +22,7 @@ export default {
   progressPrepare: "다운로드 준비 중",
   progressVideo: "동영상 다운로드 중",
   progressAudio: "오디오 다운로드 중",
-  progressMux: "파일 합치는 중",
+  progressMux: "영상과 오디오 합치는 중",
   progressThumbnail: "썸네일 만드는 중",
   progressPublish: "보관함에 저장 중",
   progressEstimate: "예상",

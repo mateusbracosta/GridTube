@@ -22,7 +22,7 @@ export default {
   progressPrepare: "正在准备下载",
   progressVideo: "正在下载视频",
   progressAudio: "正在下载音频",
-  progressMux: "正在合并文件",
+  progressMux: "正在合并视频和音频",
   progressThumbnail: "正在生成缩略图",
   progressPublish: "正在保存到媒体库",
   progressEstimate: "预计",
