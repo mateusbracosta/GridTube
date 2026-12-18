@@ -353,6 +353,7 @@ class Archive:
         self.maintenance_lock = threading.Lock()
         self.branding = self.data / "branding"
         self.playback = self.work / "playback"
+        self.loose_playlists = {}
         self.playback_budget = max(1, int(os.environ.get("GRIDTUBE_PLAYBACK_CACHE_MIB", "4096"))) * 1024 ** 2
         self.playback_lock = threading.Lock()
         self.dependency_lock = threading.Lock()
@@ -928,6 +929,76 @@ class Archive:
             abort(404)
         return channel, row
 
+    def read_loose_playlist(self, playlist_id, fresh=False):
+        """A standalone YouTube playlist, kept for a few minutes so checking and downloading read it once."""
+        cached = self.loose_playlists.get(playlist_id)
+        if cached and not fresh and cached[0] > timestamp():
+            return cached[1]
+        listing = collector.read_playlist(playlist_id)
+        if len(self.loose_playlists) >= 50:
+            self.loose_playlists.clear()
+        self.loose_playlists[playlist_id] = (timestamp() + 600, listing)
+        return listing
+
+    def loose_playlist_states(self, db, videos):
+        states = {row["id"]: row["state"] for row in db.execute(
+            f"SELECT id,state FROM video WHERE id IN ({','.join('?' * len(videos))})", [video["id"] for video in videos])} if videos else {}
+        names = {"ready": "ready", "queued": "queued", "running": "queued", "cancelling": "queued", "removed": "removed"}
+        return {video["id"]: names.get(states.get(video["id"]), "missing") for video in videos}
+
+    def download_loose_playlist(self, playlist_id, channel_id, overrides):
+        """Mirror a YouTube playlist as a GridTube playlist; only videos not in the library yet are downloaded."""
+        listing = self.read_loose_playlist(playlist_id)
+        source = LOOSE_PLAYLIST_SOURCE + playlist_id
+        counts = {"queued": 0, "present": 0, "removed": 0, "blocked": 0}
+        with self.files_lock:
+            with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                channel = self.channel(db, channel_id)
+                prefs = {**self.effective(db, channel), **overrides}
+                linked = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?",
+                                    (source, playlist_id)).fetchone()
+                if linked:
+                    target = linked["playlist_id"]
+                else:
+                    target = uuid.uuid4().hex[:10]
+                    db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')",
+                               (target, label(listing["title"][:100])))
+                    db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (target, source, playlist_id))
+                # New captures join the playlist through the playlist_link trigger as soon as they are added.
+                db.execute("DELETE FROM playlist_entry WHERE source=? AND playlist_id=?", (source, playlist_id))
+                db.executemany("INSERT OR IGNORE INTO playlist_entry VALUES (?,?,?,?)",
+                               [(source, playlist_id, video["id"], index) for index, video in enumerate(listing["videos"])])
+                db.execute("""INSERT OR IGNORE INTO playlist_item SELECT ?,v.id FROM playlist_entry e
+                    JOIN video v ON v.id=e.video_id WHERE e.source=? AND e.playlist_id=?""", (target, source, playlist_id))
+                states = self.loose_playlist_states(db, listing["videos"])
+                for video in listing["videos"]:
+                    state = states[video["id"]]
+                    if state in {"ready", "queued"}:
+                        counts["present"] += 1
+                        continue
+                    if state == "removed":
+                        counts["removed"] += 1
+                        continue
+                    try:
+                        if video["kind"] in {"shorts", "streams"}:
+                            collector.require_content_allowed(video["kind"], prefs)
+                        added = self.enqueue(db, video, channel, prefs, overrides, defer_kind=video["kind"] == "videos")
+                    except ValueError:
+                        counts["blocked"] += 1
+                        continue
+                    if added:
+                        counts["queued"] += 1
+                        continue
+                    counts["queued"] += db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,
+                        progress_phase=NULL,progress_estimated=0,channel_id=?,prefs=?,capture_overrides=?
+                        WHERE id=? AND state='failed'""", (channel["id"] if channel else None, encode(prefs),
+                                                          encode(overrides), video["id"])).rowcount
+                name = db.execute("SELECT name FROM playlist WHERE id=?", (target,)).fetchone()["name"]
+            self.refresh_playlist_files([target])
+        self.changed.set()
+        return {"playlist": {"id": target, "name": name}, "created": not linked, "total": len(listing["videos"]), **counts}
+
     def pin_youtube_playlist(self, channel_id, youtube_id):
         with self.files_lock:
             with self.db() as db:
@@ -1475,7 +1546,9 @@ class Archive:
                 progress_phase=NULL,progress_estimated=0 WHERE id=?""", (row["id"],))
             system_event(db, "downloads", "cancel_cleanup_failed", f"{row['id']} · {exc}", "error")
             return False
-        if row["folder"]:
+        if self.keep_previous_copy(db, row):
+            pass
+        elif row["folder"]:
             missing = not self.archived_picture_exists(row)
             db.execute("""UPDATE video SET state='removed',error=?,percent=0,
                 pending_folder=NULL,pending_channel=NULL,progress_phase=NULL,progress_estimated=0 WHERE id=?""",
@@ -1577,6 +1650,11 @@ class Archive:
                 bundle.rename(target)
                 with self.db() as db:
                     self.finish_publish(db, db.execute("SELECT * FROM video WHERE id=?", (video_id,)).fetchone())
+                if item["folder"] and item["folder"] != str(folder):
+                    for cached in self.playback.glob(f"{video_id}-*"):
+                        cached.unlink(missing_ok=True)
+                    self.discard_previous_copy(video_id, item["folder"])
+                    self.reclaim_folder_name(video_id, folder, item["folder"])
                 self.refresh_video_playlists(video_id)
         self.schedule_video_origin(video_id)
         try:
@@ -1688,20 +1766,29 @@ class Archive:
             except sqlite3.OperationalError:
                 raise
             except Exception as exc:
-                with self.files_lock:
-                    with self.db() as db:
-                        row = db.execute("SELECT * FROM video WHERE id=?", (item["id"],)).fetchone()
-                        if row["state"] == "cancelling":
-                            self.finish_cancellation(db, row)
-                        elif isinstance(exc, collector.ResolutionChoiceNeeded):
-                            self.await_resolution_choice(db, row, exc.offered)
-                        elif not row["pending_folder"] or self.recover_publication(db, row) is None:
-                            logging.exception("Capture failed for %s", item["id"])
-                            db.execute("""UPDATE video SET state='failed',error=?,
-                                          pending_folder=NULL,pending_channel=NULL WHERE id=?""",
-                                       (str(exc)[-450:], item["id"]))
-                            system_event(db, "downloads", "download_failed", f"{item['id']} · {exc}", "error")
-                    self.refresh_video_playlists(item["id"])
+                self.capture_failed(item, exc)
+
+    def capture_failed(self, item, exc):
+        """Record why a capture stopped, keeping any copy the video already had."""
+        with self.files_lock:
+            with self.db() as db:
+                row = db.execute("SELECT * FROM video WHERE id=?", (item["id"],)).fetchone()
+                if row["state"] == "cancelling":
+                    self.finish_cancellation(db, row)
+                elif isinstance(exc, collector.ResolutionChoiceNeeded) and not self.keep_previous_copy(db, row):
+                    self.await_resolution_choice(db, row, exc.offered)
+                elif isinstance(exc, collector.ResolutionChoiceNeeded):
+                    system_event(db, "downloads", "resolution_choice", f"{row['title']} · {exc.offered}", "warning")
+                elif not row["pending_folder"] and self.keep_previous_copy(db, row):
+                    logging.warning("New capture of %s failed; keeping the previous copy: %s", item["id"], exc)
+                    system_event(db, "downloads", "download_failed", f"{item['id']} · {exc}", "error")
+                elif not row["pending_folder"] or self.recover_publication(db, row) is None:
+                    logging.exception("Capture failed for %s", item["id"])
+                    db.execute("""UPDATE video SET state='failed',error=?,
+                                  pending_folder=NULL,pending_channel=NULL WHERE id=?""",
+                               (str(exc)[-450:], item["id"]))
+                    system_event(db, "downloads", "download_failed", f"{item['id']} · {exc}", "error")
+            self.refresh_video_playlists(item["id"])
 
     def move(self, video_id, target_id, new_name=None):
         with self.files_lock:
@@ -1787,7 +1874,7 @@ class Archive:
         return matches
 
     def reconcile_library(self):
-        counts = {"moved": 0, "missing": 0, "restored": 0, "ambiguous": 0}
+        counts = {"moved": 0, "missing": 0, "restored": 0, "ambiguous": 0, "incomplete": 0}
         playlists = set()
         with self.files_lock:
             if self.pending_maintenance.exists():
@@ -1834,7 +1921,103 @@ class Archive:
             self.refresh_playlist_files(sorted(playlists))
         if changes:
             self.changed.set()
+        counts["incomplete"] = self.check_stream_lengths()
         return counts
+
+    def check_stream_lengths(self):
+        """Flag ready videos whose audio or picture ends before the video does, so they can be downloaded again."""
+        with self.db() as db:
+            rows = db.execute("SELECT id,folder,metadata FROM video WHERE state='ready'").fetchall()
+        found = 0
+        for row in rows:
+            try:
+                metadata = json.loads(row["metadata"])
+                path = self.playlist_asset(self.video_bundle(row), metadata["filename"])
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                continue
+            durations = collector.stream_durations(path)
+            listed = metadata.get("duration")
+            expected = max([*durations.values(), *([listed] if isinstance(listed, (int, float)) else [])], default=0)
+            damaged = bool(collector.short_streams(durations, expected)) and metadata.get("media_incomplete") != "source"
+            found += damaged
+            if damaged == (metadata.get("media_incomplete") == "download"):
+                continue
+            with self.db() as db:
+                current = db.execute("SELECT metadata FROM video WHERE id=? AND state='ready'", (row["id"],)).fetchone()
+                if current is None:
+                    continue
+                updated = json.loads(current["metadata"])
+                if damaged:
+                    updated["media_incomplete"] = "download"
+                    system_event(db, "library", "media_incomplete", updated.get("title") or row["id"], "warning")
+                else:
+                    updated.pop("media_incomplete", None)
+                db.execute("UPDATE video SET metadata=? WHERE id=?", (encode(updated), row["id"]))
+        return found
+
+    def redownload(self, video_id):
+        """Capture a ready video again; the current files stay playable on disk until the new copy is published."""
+        with self.files_lock, self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM video WHERE id=? AND state='ready'", (video_id,)).fetchone()
+            if row is None:
+                abort(404)
+            if self.exporting[video_id] or self.preparing_playback[video_id]:
+                raise ValueError("playback_busy")
+            metadata = json.loads(row["metadata"])
+            metadata["redownloading"] = True
+            db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,progress_phase=NULL,progress_estimated=0,
+                metadata=? WHERE id=?""", (encode(metadata), video_id))
+            # Extra tracks live in the old folder, so they are fetched again for the new copy.
+            db.execute("""UPDATE track_job SET state='queued',resolved=NULL,error=NULL,retry_at=0,attempts=0
+                WHERE video_id=? AND state='ready'""", (video_id,))
+        self.changed.set()
+
+    def keep_previous_copy(self, db, row):
+        """Return a video whose new capture did not finish to the copy it already had."""
+        if not row["folder"] or not json.loads(row["metadata"] or "{}").get("redownloading"):
+            return False
+        try:
+            available = self.archived_picture_exists(row)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+            available = False
+        if not available:
+            return False
+        metadata = json.loads(row["metadata"])
+        metadata.pop("redownloading", None)
+        db.execute("""UPDATE video SET state='ready',error=NULL,percent=100,metadata=?,pending_folder=NULL,
+            pending_channel=NULL,progress_phase=NULL,progress_estimated=0 WHERE id=?""", (encode(metadata), row["id"]))
+        return True
+
+    def discard_previous_copy(self, video_id, folder):
+        """Delete the folder a re-downloaded video used before; its replacement is already published."""
+        try:
+            target = self.video_bundle({"folder": folder, "id": video_id})
+            staged = self.work / "deleting" / f"{video_id}-previous"
+            if staged.resolve() != staged or not target.is_dir():
+                return
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            if staged.exists():
+                shutil.rmtree(staged)
+            target.rename(staged)
+            shutil.rmtree(staged)
+        except (OSError, ValueError, RuntimeError):
+            logging.exception("Could not delete the previous copy of %s", video_id)
+            with self.db() as db:
+                system_event(db, "library", "delete_disk_failed", f"{video_id} · {folder}", "error")
+
+    def reclaim_folder_name(self, video_id, current, previous):
+        """Give a re-downloaded video back the folder name it had, once the old copy is gone."""
+        try:
+            source, destination = self.library / current, self.library / previous
+            if destination.exists() or destination.is_symlink() or Path(previous).parent != Path(current).parent:
+                return
+            source.rename(destination)
+        except OSError:
+            logging.exception("Could not restore the folder name of %s", video_id)
+            return
+        with self.db() as db:
+            db.execute("UPDATE video SET folder=? WHERE id=?", (str(Path(previous)), video_id))
 
     def remove_video(self, video_id, disk):
         if not collector.VIDEO_ID.fullmatch(video_id):
@@ -2834,6 +3017,27 @@ def create_app(data=None, root=None, workers=True):
             archive.titles.submit(archive.lookup_download_title, video_id)
         return jsonify(id=video_id, queued=queued)
 
+    @app.post("/api/playlist-downloads/preview")
+    def preview_loose_playlist():
+        playlist_id = collector.playlist_link(body().get("url"))
+        listing = archive.read_loose_playlist(playlist_id, fresh=True)
+        with archive.db() as db:
+            states = archive.loose_playlist_states(db, listing["videos"])
+            linked = db.execute("""SELECT p.id,p.name FROM playlist_link l JOIN playlist p ON p.id=l.playlist_id
+                WHERE l.source=? AND l.youtube_id=?""", (LOOSE_PLAYLIST_SOURCE + playlist_id, playlist_id)).fetchone()
+        entries = [{"id": video["id"], "title": video["title"], "duration": video["duration"], "kind": video["kind"],
+                    "state": states[video["id"]]} for video in listing["videos"]]
+        totals = {state: sum(entry["state"] == state for entry in entries) for state in ("ready", "queued", "removed", "missing")}
+        return jsonify(id=playlist_id, title=listing["title"], entries=entries, total=len(entries), **totals,
+                       playlist=dict(linked) if linked else None)
+
+    @app.post("/api/playlist-downloads")
+    def queue_loose_playlist():
+        data = body()
+        playlist_id = collector.playlist_link(data.get("url"))
+        overrides = capture_preferences(data.get("overrides", {}))
+        return jsonify(archive.download_loose_playlist(playlist_id, data.get("channel"), overrides))
+
     @app.delete("/api/downloads/<video_id>")
     def cancel_download(video_id):
         local_change()
@@ -3072,6 +3276,14 @@ def create_app(data=None, root=None, workers=True):
             archive.titles.submit(archive.lookup_download_title, video_id)
         return jsonify(ok=True)
 
+    @app.post("/api/videos/<video_id>/redownload")
+    def redownload(video_id):
+        local_change()
+        if not collector.VIDEO_ID.fullmatch(video_id):
+            abort(404)
+        archive.redownload(video_id)
+        return jsonify(ok=True)
+
     @app.post("/api/videos/<video_id>/ignored")
     def set_ignored(video_id):
         ignored = local_change().get("ignored")
@@ -3219,6 +3431,8 @@ CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'se
                            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
+# Standalone YouTube playlists are linked under this source, apart from any channel.
+LOOSE_PLAYLIST_SOURCE = "https://www.youtube.com/playlist?list="
 SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{8,40}")
 HISTORY_PAGE = 40
 

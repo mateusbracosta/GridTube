@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -66,8 +67,52 @@ def youtube_url(value, kind):
 
 def options(**overrides):
     runtimes = {"deno": {}, "node": {}}
-    return dict(quiet=True, no_warnings=True, noprogress=True, socket_timeout=20, retries=2,
-                extractor_retries=2, js_runtimes=runtimes, **overrides)
+    return {"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 20, "retries": 2,
+            "extractor_retries": 2, "js_runtimes": runtimes, **overrides}
+
+
+# A stream may end this much before the expected length (container rounding, encoder padding).
+def length_tolerance(expected):
+    return max(3.0, expected * 0.005)
+
+
+# Whole downloads of one stream before a short file is accepted as what the source offers.
+STREAM_ATTEMPTS = 3
+
+
+def parse_clock(value):
+    match = re.fullmatch(r"(\d+):(\d{2}):(\d{2}(?:\.\d+)?)", (value or "").strip())
+    return int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3]) if match else None
+
+
+def stream_durations(path):
+    """Length of the first video and audio stream, read from the file headers; missing when the file does not say."""
+    try:
+        output = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                                          "stream=codec_type,duration:stream_tags=DURATION:stream_disposition=attached_pic",
+                                          "-of", "json", str(path)], stderr=subprocess.DEVNULL, timeout=30)
+        streams = json.loads(output).get("streams") or []
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+    found = {}
+    for stream in streams:
+        kind = stream.get("codec_type")
+        if kind not in {"video", "audio"} or kind in found or (stream.get("disposition") or {}).get("attached_pic"):
+            continue
+        try:
+            value = float(stream["duration"])
+        except (KeyError, TypeError, ValueError):
+            value = parse_clock((stream.get("tags") or {}).get("DURATION"))
+        if value and 0 < value < float("inf"):
+            found[kind] = value
+    return found
+
+
+def short_streams(durations, expected):
+    """Streams that end clearly before the expected length."""
+    if not expected or expected <= 0:
+        return {}
+    return {kind: value for kind, value in durations.items() if value < expected - length_tolerance(expected)}
 
 
 CATALOG_LANGUAGE = {"youtube": {"lang": ["pt"]}}
@@ -117,6 +162,44 @@ def playlist_cover(entry):
         if found:
             return found.group(1)
     return None
+
+
+# The largest standalone playlist read in one go.
+PLAYLIST_LIMIT = 5000
+
+
+def playlist_link(value):
+    """Playlist id from a YouTube link. Mixes (RD…) are generated without end and are refused."""
+    if not isinstance(value, str):
+        raise ValueError("invalid_playlist")
+    try:
+        url = urlsplit(value.strip())
+        host = url.hostname
+        port = url.port
+    except ValueError:
+        raise ValueError("invalid_playlist") from None
+    if url.scheme not in {"http", "https"} or host not in YOUTUBE or port or url.username:
+        raise ValueError("invalid_playlist")
+    playlist_id = parse_qs(url.query).get("list", [""])[0]
+    if not PLAYLIST_ID.fullmatch(playlist_id):
+        raise ValueError("invalid_playlist")
+    if playlist_id.startswith("RD"):
+        raise ValueError("playlist_mix")
+    return playlist_id
+
+
+def read_playlist(playlist_id):
+    """Title and videos of a YouTube playlist, in its own order."""
+    try:
+        with YoutubeDL(options(extract_flat="in_playlist", lazy_playlist=True, playlistend=PLAYLIST_LIMIT,
+                               extractor_args=CATALOG_LANGUAGE)) as downloader:
+            result = downloader.extract_info(f"https://www.youtube.com/playlist?list={playlist_id}", download=False)
+            videos = [video for entry in result.get("entries") or [] if (video := catalog_video(entry))]
+    except Exception as exc:
+        logging.warning("Could not read playlist %s: %s", playlist_id, exc)
+        raise ValueError("playlist_unavailable") from exc
+    unique = list({video["id"]: video for video in videos}.values())
+    return {"id": playlist_id, "title": (result.get("title") or playlist_id).strip() or playlist_id, "videos": unique}
 
 
 def playlist_videos(playlist_id):
@@ -690,7 +773,8 @@ def media_duration(path):
 def download_input(info, format_id, work, kind, update=None):
     stem = f"{kind}-{hashlib.sha256(format_id.encode()).hexdigest()[:12]}"
     hooks = [update] if update else []
-    with YoutubeDL(options(noplaylist=True, format=format_id, fixup="never",
+    # Long captures outlast brief network drops, so each request gets more chances than metadata reads.
+    with YoutubeDL(options(noplaylist=True, format=format_id, fixup="never", retries=10, fragment_retries=10,
                            outtmpl=str(work / f"{stem}.%(ext)s"), progress_hooks=hooks)) as downloader:
         result = downloader.process_ie_result(copy.deepcopy(info), download=True)
     return media_output(result, work, stem)
@@ -766,8 +850,36 @@ def download(url, prefs, work, bundle, progress, *, on_title, cancel=None, kind=
         progress(phase, 100)
         return path
 
-    source = transfer(picture, "picture", "video")
-    audio_source = transfer(audio, "sound", "audio") if separate else None
+    expected_length = info.get("duration") if isinstance(info.get("duration"), (int, float)) else None
+    source_short = {}
+
+    def complete_transfer(fmt, stem, phase, kinds):
+        """Download a stream again when it ends early; a download can stop without any error being reported."""
+        lengths = []
+        for attempt in range(1, STREAM_ATTEMPTS + 1):
+            path = transfer(fmt, stem, phase)
+            durations = {kind: value for kind, value in stream_durations(path).items() if kind in kinds}
+            short = short_streams(durations, expected_length)
+            if not short:
+                return path
+            logging.warning("Downloaded %s for %s ends at %s of %ss (attempt %s)", "/".join(short), info["id"],
+                            ", ".join(f"{value:.0f}s" for value in short.values()), expected_length, attempt)
+            lengths.append(short)
+            # Two downloads that stop at the same point show what the source itself offers.
+            if len(lengths) > 1 and lengths[-1].keys() == lengths[-2].keys() and all(
+                    abs(lengths[-1][kind] - lengths[-2][kind]) <= 1 for kind in short):
+                source_short.update(short)
+                return path
+            if attempt < STREAM_ATTEMPTS:
+                path.unlink(missing_ok=True)
+        raise RuntimeError("media_incomplete")
+
+    source = complete_transfer(picture, "picture", "video", {"video"} if separate else {"video", "audio"})
+    audio_source = complete_transfer(audio, "sound", "audio", {"audio"}) if separate else None
+    inputs_length = {**{kind: value for kind, value in stream_durations(source).items()
+                        if kind == "video" or not separate},
+                     **({"audio": value for kind, value in stream_durations(audio_source).items() if kind == "audio"}
+                        if audio_source else {})}
     progress("mux")
     duration = media_duration(source)
     sound_duration = media_duration(audio_source) if audio_source else duration
@@ -784,6 +896,10 @@ def download(url, prefs, work, bundle, progress, *, on_title, cancel=None, kind=
     label = audio_label(audio_source or source, reported, prefs["audio"] != "original" and
                         bool(language_score(reported, prefs["audio"])))
     mux_video(source, target, label["audio"], audio_source, progress=remuxed if expected else None, cancel=cancel)
+    # The published file must keep every stream as long as it was downloaded.
+    final = stream_durations(target)
+    if any(kind not in final or final[kind] < value - length_tolerance(value) for kind, value in inputs_length.items()):
+        raise RuntimeError("media_incomplete")
     progress("mux", 100)
     progress("thumbnail")
     thumbnail = save_video_thumbnail(info["id"], bundle)
@@ -807,6 +923,7 @@ def download(url, prefs, work, bundle, progress, *, on_title, cancel=None, kind=
         **label, "audio_tracks": {}, "subtitles": {},
         "audio_fallback": prefs["audio"] != "original" and not language_score(label["audio"], prefs["audio"]),
         "subtitles_missing": False,
+        **({"media_incomplete": "source"} if source_short else {}),
     }
 
 

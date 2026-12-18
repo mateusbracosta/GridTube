@@ -82,7 +82,12 @@ async function run(){
     assert.ok(badgePosition.badge.left<badgePosition.gear.right&&badgePosition.badge.right>badgePosition.gear.left&&badgePosition.badge.top<badgePosition.gear.bottom&&badgePosition.badge.bottom>badgePosition.gear.top,`Resolution badge should sit close against the settings gear: ${JSON.stringify(badgePosition)}`);
     assert.equal(await evaluate('document.querySelector(".track-alert")'),null,'The red alert dot should not appear over the settings gear');
     assert.deepEqual(controlLayout.left,['player-play','player-volume-toggle','player-volume','player-time']);
-    assert.deepEqual(controlLayout.right,['captions-toggle','track-settings','theater-toggle','fullscreen-toggle']);
+    assert.deepEqual(controlLayout.right,['autoplay-toggle','captions-toggle','track-settings','theater-toggle','fullscreen-toggle'],'Autoplay is offered for every video, not only inside playlists');
+    const autoplayBefore=await evaluate('document.querySelector("#autoplay-toggle").getAttribute("aria-checked")');
+    await evaluate('document.querySelector("#autoplay-toggle").click()');
+    assert.notEqual(await evaluate('document.querySelector("#autoplay-toggle").getAttribute("aria-checked")'),autoplayBefore,'The autoplay switch should toggle');
+    assert.equal(await evaluate('localStorage.getItem("gridtube.autoAdvance")'),String(autoplayBefore!=='true'),'The autoplay choice should be remembered');
+    await evaluate('document.querySelector("#autoplay-toggle").click()');
     assert.ok(controlLayout.sizes.every(([width,height])=>width===40&&height===40),`Player buttons should share a 40px hit area: ${JSON.stringify(controlLayout.sizes)}`);
     assert.ok(controlLayout.bounds.left.left<=controlLayout.bounds.bar.left+14&&controlLayout.bounds.right.right>=controlLayout.bounds.bar.right-14&&controlLayout.bounds.seek.width>=controlLayout.bounds.bar.width-24,`Player controls should span the full player width: ${JSON.stringify(controlLayout.bounds)}`);
     await evaluate('document.querySelector("#player").pause()');

@@ -56,6 +56,7 @@ const translations = {
   libraryMissing: ["em Removidos","moved to Removed"],
   libraryRestored: ["restaurados","restored"],
   libraryAmbiguous: ["com destinos duplicados","with duplicate destinations"],
+  libraryIncomplete: ["com áudio ou vídeo incompleto","with incomplete audio or video"],
   library_reconciled: ["Catálogo atualizado após conferência do acervo","Catalog updated after checking archive files"],
   library_check_failed: ["Não foi possível conferir o acervo. Verifique se o HD está acessível.","Could not check the archive. Make sure the drive is accessible."],
   external_media_missing: ["O arquivo sumiu do acervo. Devolva-o à pasta original ou baixe novamente.","The file is missing. Return it to its original folder or download it again."],
@@ -108,6 +109,11 @@ const translations = {
   noActivity: ["Nenhum evento registrado.","No events recorded yet."],
   catalog_failed: ["Falha ao consultar o catálogo","Could not check the catalog"],
   download_failed: ["Falha no download","Download failed"],
+  media_incomplete: ["O áudio ou o vídeo baixado terminou antes do fim. Tente baixar de novo.","The downloaded audio or video ended early. Try downloading it again."],
+  mediaIncompleteNotice: ["Este arquivo está incompleto: o áudio ou o vídeo termina antes do fim.","This file is incomplete: the audio or video ends early."],
+  mediaShortSource: ["No YouTube, o áudio ou o vídeo deste vídeo é mais curto que ele; a cópia salva é igual à de lá.","On YouTube, this video's audio or picture is shorter than the video itself; the saved copy matches it."],
+  redownload: ["Baixar de novo","Download again"],
+  redownloadQueued: ["Baixando de novo; a cópia atual continua até a nova ficar pronta.","Downloading again; the current copy stays until the new one is ready."],
   download_completed: ["Vídeo salvo","Video saved"],
   quality_unavailable: ["Resolução pedida indisponível no YouTube; salva a maior abaixo dela","Requested resolution unavailable on YouTube; saved the highest below it"],
   qualityUnavailable: ["indisponível no YouTube; salvo em","unavailable on YouTube; saved in"],
@@ -143,6 +149,29 @@ const translations = {
   addChannel: ["Adicionar canal","Add channel"],
   localChannel: ["Criar canal local","Create local channel"],
   addLink: ["Baixar por link","Download link"],
+  linkKind: ["O que baixar","What to download"],
+  linkVideo: ["Vídeo","Video"],
+  linkPlaylist: ["Playlist","Playlist"],
+  linkVideoNote: ["Baixa só o vídeo do link, mesmo que ele esteja numa playlist.","Downloads only the linked video, even when it is part of a playlist."],
+  linkPlaylistNote: ["Baixa os vídeos da playlist que ainda não estão na biblioteca e cria uma playlist com todos eles.","Downloads the playlist's videos that are not in the library yet and makes a playlist with all of them."],
+  checkPlaylist: ["Conferir playlist","Check playlist"],
+  downloadPlaylistMissing: ["Baixar {count} que faltam","Download {count} missing"],
+  createPlaylist: ["Criar playlist","Create playlist"],
+  updatePlaylist: ["Atualizar playlist","Update playlist"],
+  playlistSummary: ["{total} vídeos · {present} já na biblioteca · {missing} a baixar","{total} videos · {present} already in the library · {missing} to download"],
+  playlistRemovedCount: ["{count} em Removidos não serão baixados","{count} in Removed will not be downloaded"],
+  playlistLinked: ["Já está no GridTube como “{name}”; ela será atualizada.","Already in GridTube as “{name}”; it will be updated."],
+  playlistStateReady: ["Na biblioteca","In the library"],
+  playlistStateQueued: ["Na fila","Queued"],
+  playlistStateRemoved: ["Em Removidos","In Removed"],
+  playlistStateMissing: ["A baixar","To download"],
+  playlistCreated: ["Playlist “{name}” criada","Playlist “{name}” created"],
+  playlistUpdated: ["Playlist “{name}” atualizada","Playlist “{name}” updated"],
+  playlistNothingMissing: ["nada faltando","nothing missing"],
+  syncYoutubePlaylist: ["Baixar novos da playlist","Download new playlist videos"],
+  invalid_playlist: ["Informe o link de uma playlist do YouTube (com list=).","Enter a YouTube playlist link (with list=)."],
+  playlist_mix: ["Mixes do YouTube são geradas sem fim e não podem ser baixadas como playlist.","YouTube mixes are generated endlessly and cannot be downloaded as a playlist."],
+  playlist_unavailable: ["Não foi possível ler a playlist. Ela pode ser privada ou ter sido removida.","Could not read the playlist. It may be private or removed."],
   addPlaylist: ["Nova playlist","New playlist"],
   createChannelOption: ["+ Criar novo canal…","+ Create a new channel…"],
   createPlaylistOption: ["+ Criar nova playlist…","+ Create a new playlist…"],
@@ -354,7 +383,7 @@ const translations = {
   opening: ["Abrindo vídeo…","Opening video…"],
   watchUnavailable: ["Este vídeo não está disponível na biblioteca.","This video is unavailable in the library."],
   upNext: ["A seguir","Up next"],
-  autoPlay: ["Reprodução automática da playlist","Playlist autoplay"],
+  autoPlay: ["Reprodução automática","Autoplay"],
   showDescription: ["Ver descrição completa","Show full description"],
   hideDescription: ["Recolher descrição","Collapse description"],
   videoOptions: ["Opções para este vídeo","Options for this video"],
@@ -750,7 +779,7 @@ async function loadNext(item, player) {
   if (get("player")!==player) return;
   const rail = get("watch-next");
   if (!next.length) { rail.replaceChildren();rail.hidden=true;get("watch-layout").classList.remove("has-next");return; }
-  rail.innerHTML = `<header class="watch-next-header"><h2>${t("upNext")}</h2>${playlistScope?`<label class="watch-next-switch" title="${t("autoPlay")}"><input type="checkbox" class="watch-next-toggle" data-action="toggleAutoAdvance" aria-label="${t("autoPlay")}" ${autoAdvance?"checked":""}><span class="watch-next-track" aria-hidden="true"></span></label>`:""}</header>`+next.map(v=>`<a class="next-card" href="/watch/${v.id}" data-action="watch" data-value="${v.id}">
+  rail.innerHTML = `<header class="watch-next-header"><h2>${t("upNext")}</h2><label class="watch-next-switch" title="${t("autoPlay")}"><input type="checkbox" class="watch-next-toggle" data-action="toggleAutoAdvance" aria-label="${t("autoPlay")}" ${autoAdvance?"checked":""}><span class="watch-next-track" aria-hidden="true"></span></label></header>`+next.map(v=>`<a class="next-card" href="/watch/${v.id}" data-action="watch" data-value="${v.id}">
     <span class="next-poster">${v.thumbnail?`<img src="${asset(v.id,v.thumbnail)}" alt="" loading="lazy">`:icon("play")}
     ${v.duration?`<span class="timed">${duration(v.duration)}</span>`:""}</span>
     <span class="next-text"><strong>${esc(v.title)}</strong><small>${esc(originName(v))}</small>${newBadge(v)}</span>
@@ -771,8 +800,10 @@ function channelAvatar(channel, size="") {
 function collectionMark(collection, fallback="list", size="") {
   const style = collection.appearance || {};
   const glyph = collectionIcons.some(([name])=>name===style.icon) ? style.icon : fallback;
-  const color = /^#[a-f\d]{6}$/i.test(style.color) ? style.color : "#bebebe";
-  return `<span class="channel-avatar placeholder collection-mark ${size}" style="--collection-color:${color}">${icon(glyph)}</span>`;
+  // Without a chosen colour the theme's own icon grey applies, so the mark stays visible in light mode.
+  // #bebebe is the picker's default grey, which would be hard to see on a light background.
+  const color = /^#[a-f\d]{6}$/i.test(style.color) && style.color.toLowerCase()!=="#bebebe" ? ` style="--collection-color:${style.color}"` : "";
+  return `<span class="channel-avatar placeholder collection-mark ${size}"${color}>${icon(glyph)}</span>`;
 }
 function channelPage(channel, actions) {
   const profile = channel.profile || {};
@@ -891,6 +922,7 @@ async function loadLibrary() {
       </div></section><div class="section-head"><h2>${t("recent")}</h2></div>` :
       channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${playlist?
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
+        ${playlist.youtube&&!playlist.youtube.channel?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
         <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
     const linkedChannel=playlist?.youtube&&channelOf(playlist.youtube.channel);
@@ -1325,7 +1357,7 @@ function openSettings() {
     const output = get("library-check-result");
     output.textContent = "";
     const result = await api("/system/library/check","POST",{});
-    const labels = {moved:"libraryMoved",missing:"libraryMissing",restored:"libraryRestored",ambiguous:"libraryAmbiguous"};
+    const labels = {moved:"libraryMoved",missing:"libraryMissing",restored:"libraryRestored",ambiguous:"libraryAmbiguous",incomplete:"libraryIncomplete"};
     output.textContent = Object.entries(labels).filter(([key])=>result[key])
       .map(([key,label])=>`${result[key]} ${t(label)}`).join(" · ") || t("libraryCheckEmpty");
     await refresh();
@@ -1630,19 +1662,69 @@ function resolutionPicker(form, channelId, address, picked="") {
 }
 function downloadByLink() {
   const channel = scope.startsWith("channel:") ? scope.slice(8) : "";
-  simple("addLink",`${field("url","","type=url required")}
+  let preview = null;
+  simple("addLink",`<fieldset class="link-kind"><legend>${t("linkKind")}</legend>
+      <label><input type="radio" name="linkKind" value="video" checked><span>${icon("play")} ${t("linkVideo")}</span></label>
+      <label><input type="radio" name="linkKind" value="playlist"><span>${icon("list")} ${t("linkPlaylist")}</span></label></fieldset>
+    ${field("url","","type=url required")}
+    <p class="note" id="link-kind-note">${t("linkVideoNote")}</p>
     ${select("channel",t("channel"),channels(),channel)}
     <fieldset class="capture-options"><legend>${t("videoOptions")}</legend>
       <p class="note">${t("videoOptionsNote")}</p>
       <div id="link-options">${videoCaptureFields(channel)}</div>${resolutionNotes}
-    </fieldset>`,"addLink",async data=>{
-      const {queued} = await api("/downloads","POST",
-        {url:data.get("url"),channel:data.get("channel"),overrides:readPrefs(data)});
-      await finish(t(queued?"queued":"saved"));
+    </fieldset>
+    <section id="playlist-preview" class="playlist-preview" aria-live="polite" hidden></section>`,"addLink",async data=>{
+      const url=data.get("url"), target=data.get("channel"), overrides=readPrefs(data);
+      if (data.get("linkKind")!=="playlist") {
+        const {queued} = await api("/downloads","POST",{url,channel:target,overrides});
+        return finish(t(queued?"queued":"saved"));
+      }
+      // The first press lists the playlist; the second one downloads only what is missing.
+      if (!preview || preview.url!==url.trim()) {
+        paintPreview(null);
+        preview = {...await api("/playlist-downloads/preview","POST",{url}), url:url.trim()};
+        return paintPreview(preview);
+      }
+      const result = await api("/playlist-downloads","POST",{url,channel:target,overrides});
+      await finish([fill(result.created?"playlistCreated":"playlistUpdated",{name:result.playlist.name}),
+        result.queued?`${result.queued} ${t("queued")}`:t("playlistNothingMissing"),
+        result.blocked?`${t("blockedDownloads")} · ${result.blocked}`:""].filter(Boolean).join(" · "));
     });
   const form = get("simple");
-  const picker = resolutionPicker(form,()=>form.elements.channel.value,()=>form.elements.url.value);
-  form.elements.url.oninput = picker.input;
+  const submit = form.querySelector('[type="submit"]');
+  const kind = () => form.elements.linkKind.value;
+  const picker = resolutionPicker(form,()=>form.elements.channel.value,()=>kind()==="video"?form.elements.url.value:"");
+  const stateLabel = {ready:"playlistStateReady",queued:"playlistStateQueued",removed:"playlistStateRemoved",missing:"playlistStateMissing"};
+  function paintPreview(data) {
+    const box = get("playlist-preview");
+    box.hidden = kind()!=="playlist" || !data;
+    submit.textContent = !data ? t(kind()==="playlist"?"checkPlaylist":"addLink")
+      : data.missing ? fill("downloadPlaylistMissing",{count:data.missing}) : t(data.playlist?"updatePlaylist":"createPlaylist");
+    if (!data) { box.replaceChildren(); return; }
+    box.innerHTML = `<h3>${esc(data.title)}</h3>
+      <p class="note">${esc(fill("playlistSummary",{total:data.total,present:data.ready+data.queued,missing:data.missing}))}
+        ${data.removed?` · ${esc(fill("playlistRemovedCount",{count:data.removed}))}`:""}</p>
+      ${data.playlist?`<p class="note">${esc(fill("playlistLinked",{name:data.playlist.name}))}</p>`:""}
+      <ol class="playlist-preview-list">${data.entries.map(entry=>`<li class="${entry.state}">
+        <span>${esc(entry.title)}</span><small>${entry.duration?`${duration(entry.duration)} · `:""}${t(stateLabel[entry.state])}</small></li>`).join("")}</ol>`;
+  }
+  const changeKind = () => {
+    const playlist = kind()==="playlist";
+    get("link-kind-note").textContent = t(playlist?"linkPlaylistNote":"linkVideoNote");
+    preview = null;
+    paintPreview(null);
+    picker.input();
+  };
+  for (const radio of form.elements.linkKind) radio.onchange = changeKind;
+  form.elements.url.oninput = event => {
+    // A link to a playlist page can only mean the playlist.
+    if (/[?&]list=/.test(form.elements.url.value) && /\/playlist\b/.test(form.elements.url.value) && kind()!=="playlist") {
+      form.elements.linkKind.value = "playlist";
+      return changeKind();
+    }
+    if (preview) { preview = null; paintPreview(null); }
+    picker.input(event);
+  };
   form.elements.channel.onchange = event=>{
     const values = readPrefs(new FormData(form));
     get("link-options").innerHTML = videoCaptureFields(event.target.value,values);
@@ -2070,7 +2152,7 @@ function watch(item, initialJobs=[], autoplay=false) {
               <span id="player-time" class="player-time player-pill">0:00 / --:--</span>
             </div>
             <div class="player-control-group player-controls-right player-pill">
-              ${history.state?.playlistScope?`<button type="button" id="autoplay-toggle" class="player-control autoplay-control" data-action="toggleAutoAdvance" role="switch" aria-checked="${autoAdvance}" aria-label="${t(autoAdvance?"autoplayOn":"autoplayOff")}" title="${t(autoAdvance?"autoplayOn":"autoplayOff")}"><span class="autoplay-switch" aria-hidden="true"><span>${icon(autoAdvance?"play":"pause")}</span></span></button>`:""}
+              <button type="button" id="autoplay-toggle" class="player-control autoplay-control" data-action="toggleAutoAdvance" role="switch" aria-checked="${autoAdvance}" aria-label="${t(autoAdvance?"autoplayOn":"autoplayOff")}" title="${t(autoAdvance?"autoplayOn":"autoplayOff")}"><span class="autoplay-switch" aria-hidden="true"><span>${icon(autoAdvance?"play":"pause")}</span></span></button>
               <button type="button" id="captions-toggle" class="player-control captions-control" aria-label="${t("captions")}" title="${t("captions")}" aria-pressed="false" disabled>${icon("subtitles")}</button>
               <details class="track-settings" id="track-settings">
                 <summary class="player-control" aria-label="${t("playerSettings")}" title="${t("playerSettings")}">
@@ -2130,6 +2212,7 @@ function watch(item, initialJobs=[], autoplay=false) {
         </div>
         <div class="player-meta">
           <h1 id="watch-title">${esc(item.title)}</h1>
+          <p id="media-incomplete" class="media-incomplete" role="status" hidden><span></span>${btn("redownload",t("redownload"),"download","flat",item.id)}</p>
           <div class="watch-bar">
             <div id="watch-channel" class="watch-channel"></div>
             ${btn("organize",t("organize"),"more","watch-pill",item.id)}
@@ -2347,7 +2430,7 @@ function watch(item, initialJobs=[], autoplay=false) {
   player.ontimeupdate = ()=>{if(Math.abs(player.currentTime-last)>=10) update(player.currentTime);};
   player.onseeked = ()=>update(player.currentTime);
   player.onpause = ()=>update(player.ended?0:player.currentTime);
-  player.onended = ()=>{flushWatchTime(true);recordWatchedVideo(true,true);update(0,true);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance&&history.state?.playlistScope){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
+  player.onended = ()=>{flushWatchTime(true);recordWatchedVideo(true,true);update(0,true);api(`/videos/${item.id}/watched`,"POST",{watched:true}).then(()=>{item.watched=true;}).catch(error=>flash(t(error.message)));if(autoAdvance){const next=get("watch-next")?.querySelector('a[data-action="watch"]');if(next)next.click();}};
 
   async function queue(kind,code,retry=false) {
     const result = await api(endpoint,"POST",{kind,code,retry});
@@ -2415,6 +2498,10 @@ function watch(item, initialJobs=[], autoplay=false) {
     provenance.textContent = explanation;
     provenance.hidden = !explanation;
     get("audio-fallback").hidden = !video.audio_fallback;
+    const incomplete = get("media-incomplete");
+    incomplete.hidden = !video.media_incomplete;
+    incomplete.querySelector("span").textContent = video.media_incomplete ? t(video.media_incomplete==="source"?"mediaShortSource":"mediaIncompleteNotice") : "";
+    incomplete.querySelector("button").hidden = video.media_incomplete!=="download";
     // A track YouTube simply does not have needs no attention; retrying cannot fix it.
     const failed = jobs.some(job=>job.state==="failed"&&job.error!=="track_unavailable");
     const videoHeight=Number(video.height)||0;
@@ -2952,6 +3039,12 @@ async function act(action,value) {
     case "restoreVideo": await api(`/videos/${value}/restore`,"POST",{});await refresh();break;
     case "editRetry": editRetry(item);break;
     case "retry": await api(`/videos/${value}/retry`,"POST");await refresh();break;
+    case "syncPlaylist": {
+      const result=await api("/playlist-downloads","POST",{url:`https://www.youtube.com/playlist?list=${encodeURIComponent(value)}`});
+      flash([fill("playlistUpdated",{name:result.playlist.name}),result.queued?`${result.queued} ${t("queued")}`:t("playlistNothingMissing")].join(" · "));
+      await refresh();break;
+    }
+    case "redownload": await api(`/videos/${value}/redownload`,"POST",{});flash(t("redownloadQueued"));showLibrary("");break;
     case "cancelDownload": {
       const button = document.querySelector(`[data-action="cancelDownload"][data-value="${CSS.escape(value)}"]`);
       if (button) button.disabled = true;
