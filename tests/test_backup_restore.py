@@ -61,6 +61,29 @@ class BackupRestoreTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT completed FROM watch_video_day WHERE day='2026-11-26'").fetchone()[0], 1)
         self.assertFalse(self.archive.pending_maintenance.exists())
 
+    def test_restore_verifies_an_upgraded_database_with_reordered_columns(self):
+        import app as application
+        with tempfile.TemporaryDirectory() as folder:
+            restored = Path(folder) / "restored.sqlite3"
+            with closing(sqlite3.connect(restored)) as copy, copy:
+                copy.executescript(application.SCHEMA)
+                copy.execute("INSERT INTO video(id,url,title,kind,state,prefs,metadata,created) VALUES('v1','u','Title','video','ready','{}','{}',1)")
+            with closing(sqlite3.connect(":memory:")) as db:
+                db.executescript(application.SCHEMA)
+                # Databases upgraded with ALTER TABLE keep the newer columns at the end.
+                names = [row[1] for row in db.execute("PRAGMA table_info(video)")]
+                moved = [name for name in names if name != "capture_overrides"] + ["capture_overrides"]
+                db.execute("PRAGMA foreign_keys=OFF")
+                db.execute("DROP TABLE video")
+                db.execute(f"CREATE TABLE video ({','.join(name + (' TEXT PRIMARY KEY' if name == 'id' else '') for name in moved)})")
+                self.assertNotEqual([row[1] for row in db.execute("PRAGMA table_info(video)")], names)
+                db.execute("ATTACH DATABASE ? AS restored", (str(restored),))
+                db.execute("INSERT INTO main.video SELECT " + ",".join(moved) + " FROM restored.video")
+                catalog_backup.verify_restored_catalog(db)
+                db.execute("UPDATE main.video SET title='Changed'")
+                with self.assertRaisesRegex(ValueError, "backup_verification_failed"):
+                    catalog_backup.verify_restored_catalog(db)
+
     def test_a_mismatched_copy_rolls_back_and_reports_failure(self):
         token = self.prepare_restore()
         original_copy = catalog_backup.replace_catalog

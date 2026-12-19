@@ -95,6 +95,8 @@ def verify_restored_catalog(db):
             if db.execute(f"SELECT 1 FROM main.{table} LIMIT 1").fetchone():
                 raise ValueError("backup_verification_failed")
             continue
-        if (db.execute(f"SELECT * FROM main.{table} EXCEPT SELECT * FROM restored.{table} LIMIT 1").fetchone()
-                or db.execute(f"SELECT * FROM restored.{table} EXCEPT SELECT * FROM main.{table} LIMIT 1").fetchone()):
+        # Upgraded databases add columns at the end while new ones follow the schema order, so compare by name.
+        columns = ",".join(row[1] for row in db.execute(f"PRAGMA main.table_info({table})"))
+        if (db.execute(f"SELECT {columns} FROM main.{table} EXCEPT SELECT {columns} FROM restored.{table} LIMIT 1").fetchone()
+                or db.execute(f"SELECT {columns} FROM restored.{table} EXCEPT SELECT {columns} FROM main.{table} LIMIT 1").fetchone()):
             raise ValueError("backup_verification_failed")
