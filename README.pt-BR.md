@@ -255,13 +255,13 @@ Cada playlist tem um `playlist.m3u8` em UTF-8 na pasta `Playlists/` do acervo. C
 
 [Jellyfin e visualização por pastas](https://jellyfin.org/posts/jellyfin-release-12.0/) · [MP4 e convenções de arquivos auxiliares](https://jellyfin.org/docs/general/server/media/music-videos/)
 
-### Acessar o acervo pelo Nextcloud
+### Acessar o acervo por outros programas
 
-Aponte o armazenamento externo local do Nextcloud para a subpasta `library/` do acervo e dê à montagem o nome **Videos**. Downloads em andamento e cache ficam em `work/`, fora dessa montagem. Para baixar uma cópia pelo Nextcloud, basta baixar o arquivo ou a pasta desejada.
+O acervo é uma pasta comum, então um gerenciador de arquivos, um compartilhamento de rede ou um serviço de sincronização de arquivos pode abri-lo. Compartilhe só a subpasta `library/`: downloads em andamento e cache ficam em `work/`, fora dela. Cópias dos vídeos podem ser tiradas direto de lá.
 
 A mesma conferência mede cada arquivo salvo e aponta os que têm áudio ou imagem terminando antes do fim do vídeo, o que acontece quando um download é interrompido. Esse vídeo mostra um aviso no player com **Baixar de novo**: a cópia atual continua tocando até a nova ser publicada e depois é substituída na mesma pasta. Downloads novos já são conferidos ao terminar: uma faixa que acaba antes é baixada de novo (até três vezes), e uma captura que continua curta falha em vez de ser salva. Quando o próprio YouTube sempre entrega a faixa mais curta, a cópia é mantida e o player avisa.
 
-Depois de excluir um vídeo ou mover sua pasta pelo Nextcloud, abra **Configurações → Sistema → Conferir arquivos do acervo** no GridTube. Para mover entre canais que já têm pasta no acervo, mova a pasta inteira do vídeo, mantendo `[ID]` no nome e o arquivo `video.json` junto da mídia. Mover só o MP4 ou WebM para fora da pasta original fará o vídeo aparecer em **Removidos**.
+Depois de excluir um vídeo ou mover sua pasta fora do GridTube, abra **Configurações → Sistema → Conferir arquivos do acervo** no GridTube. Para mover entre canais que já têm pasta no acervo, mova a pasta inteira do vídeo, mantendo `[ID]` no nome e o arquivo `video.json` junto da mídia. Mover só o MP4 ou WebM para fora da pasta original fará o vídeo aparecer em **Removidos**.
 
 O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentação. Quando a mídia desaparece, guarda o progresso e as associações em **Removidos**. Para recuperar, devolva o arquivo à pasta original e confira o acervo novamente, ou use **Baixar novamente**. A conferência atualiza o catálogo sem apagar arquivos no HD.
 
@@ -270,7 +270,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.55
+docker save -o gridtube-image.tar gridtube:0.7.56
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
@@ -302,6 +302,12 @@ Em **Configurações → Sistema → Importar do YouTube**, escolha o export do 
 - O **histórico** pode marcar esses vídeos como assistidos e, se você quiser, colocar na fila os que faltam. O histórico costuma ter milhares de vídeos.
 
 Importar o mesmo export de novo pula os canais e playlists que já existem.
+
+### Canais de vídeos avulsos e a barra lateral
+
+Um vídeo baixado sozinho, por link ou por playlist, fica em **Avulsos**, mas o player mostra o canal do YouTube dele com nome, foto e descrição. Ao clicar no canal, a página dele abre como a de qualquer outro, com banner e os vídeos avulsos que estão no acervo. Esse canal fica fora da barra lateral. Em **Editar canal**, cada canal tem **Exibir na barra de canais**, para colocá-lo lá ou tirar qualquer canal dela. Adicionar o mesmo canal depois por **Adicionar canal** reaproveita esse canal e o mostra na barra.
+
+Ao conferir uma playlist em **Baixar por link**, o GridTube mostra quais vídeos que faltam não têm a resolução escolhida e quais resoluções eles oferecem. Escolha usar a resolução mais próxima abaixo, a mais próxima acima, ou deixar esses vídeos na fila para escolher em cada um. Os vídeos além dos 30 primeiros são conferidos ao baixar, com a mesma regra.
 
 Em **Limpar dados do app**, digite `RESET` para apagar os dados do app e manter `library/`. Para apagar também os vídeos e os arquivos auxiliares dessa biblioteca, marque a caixa de exclusão no HD e digite `RESET MEDIA`. A restauração e a limpeza entram em vigor na reinicialização do serviço.
 

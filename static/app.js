@@ -50,7 +50,7 @@ const translations = {
   playlist_write_failed: ["Não foi possível salvar uma playlist no HD.","Could not save a playlist to disk."],
   publish_incomplete: ["A gravação no acervo foi interrompida. Tente baixar novamente.","Saving to the archive was interrupted. Try downloading again."],
   libraryCheck: ["Conferir arquivos do acervo","Check archive files"],
-  libraryCheckHelp: ["Use depois de mover uma pasta de vídeo ou excluir um vídeo pelo Nextcloud.","Use after moving a video folder or deleting a video in Nextcloud."],
+  libraryCheckHelp: ["Use depois de mover uma pasta de vídeo ou excluir um vídeo fora do GridTube, por exemplo pelo gerenciador de arquivos.","Use after moving a video folder or deleting a video outside GridTube, for example in a file manager."],
   libraryCheckEmpty: ["Nenhuma mudança detectada.","No changes detected."],
   libraryMoved: ["movidos","moved"],
   libraryMissing: ["em Removidos","moved to Removed"],
@@ -164,7 +164,7 @@ const translations = {
   playlistStateReady: ["Na biblioteca","In the library"],
   playlistStateQueued: ["Na fila","Queued"],
   playlistStateRemoved: ["Em Removidos","In Removed"],
-  playlistStateMissing: ["A baixar","To download"],
+  playlistStateMissing: ["Não baixado","Not downloaded"],
   playlistCreated: ["Playlist “{name}” criada","Playlist “{name}” created"],
   playlistUpdated: ["Playlist “{name}” atualizada","Playlist “{name}” updated"],
   playlistNothingMissing: ["nada faltando","nothing missing"],
@@ -561,6 +561,19 @@ const translations = {
   takeout_empty: ["Nenhuma inscrição, playlist ou histórico encontrado nesses arquivos.","No subscriptions, playlists or history found in these files."],
   takeout_preview_missing: ["Escolha os arquivos do Takeout novamente.","Choose the Takeout files again."],
   takeout_file_too_large: ["Um dos arquivos é grande demais. Envie só inscrições, playlists e histórico.","One of the files is too large. Send only subscriptions, playlists and history."],
+  showInSidebar: ["Exibir na barra de canais","Show in the channel sidebar"],
+  showInSidebarHelp: ["Desmarcado, o canal some da barra lateral, mas continua abrindo pelo player e pela busca, com os vídeos dele.","When unticked, the channel leaves the sidebar but still opens from the player and search, with its videos."],
+  resolutionGap: ["sem {quality}p · tem {offered}","no {quality}p · has {offered}"],
+  resolutionWillUse: ["vai usar","will use"],
+  resolutionAskLater: ["você escolhe na fila","you choose in the queue"],
+  playlistLacking: ["{count} de {total} vídeos não têm {quality}p. O que fazer com eles?","{count} of {total} videos do not have {quality}p. What should be done with them?"],
+  playlistUnchecked: ["Se algum vídeo não tiver {quality}p:","If a video does not have {quality}p:"],
+  playlistUncheckedNote: ["{count} vídeos não foram consultados agora; a mesma regra vale quando forem baixados.","{count} videos were not checked now; the same rule applies when they download."],
+  resolutionBelow: ["Usar a resolução mais próxima abaixo","Use the nearest resolution below"],
+  resolutionAbove: ["Usar a resolução mais próxima acima","Use the nearest resolution above"],
+  resolutionAsk: ["Deixar na fila para eu escolher em cada vídeo","Leave them in the queue so I choose for each video"],
+  resolution_fallback: ["Resolução ajustada automaticamente","Resolution adjusted automatically"],
+  source_channel_unknown: ["Não foi possível identificar o canal deste vídeo.","Could not identify this video's channel."],
 };
 
 const paths = {
@@ -877,7 +890,7 @@ function nav() {
   const html = `<div class="nav">${item("",t("library"),"library")}${item("stats",t("statistics"),"chart")}${item("ignored",t("ignored"),"eyeOff")}${item("watched",t("watched"),"eye")}${item("inbox",t("inbox"),"inbox")}
     ${item("downloads",t("downloads")+(pending?` · ${pending}`:""),"download")}${state.counts.removed||scope==="removed"?item("removed",t("removed"),"inbox"):""}</div>
     <div class="nav-head">${t("channels")}${btn("localChannel",t("localChannel"),"plus","flat icon-only")}</div>
-    <div class="nav">${state.channels.map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
+    <div class="nav">${state.channels.filter(c=>c.listed!==0).map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
     <div class="nav-head">${t("playlists")}${btn("addPlaylist",t("addPlaylist"),"plus","flat icon-only")}</div>
     <div class="nav">${state.playlists.map(p=>`<button type="button" class="${!watchPath()&&scope===`playlist:${p.id}`?"active":""}"
       data-action="scope" data-value="playlist:${p.id}" title="${esc([p.name,...(p.tags||[])].join(" · "))}" aria-label="${esc(p.name)}">
@@ -1892,7 +1905,8 @@ function downloadByLink() {
         preview = {...await api("/playlist-downloads/preview","POST",{url}), url:url.trim()};
         return paintPreview(preview);
       }
-      const result = await api("/playlist-downloads","POST",{url,channel:target,overrides});
+      const result = await api("/playlist-downloads","POST",{url,channel:target,overrides,
+        quality_fallback:data.get("qualityFallback")||"below"});
       await finish([fill(result.created?"playlistCreated":"playlistUpdated",{name:result.playlist.name}),
         result.queued?`${result.queued} ${t("queued")}`:t("playlistNothingMissing"),
         result.blocked?`${t("blockedDownloads")} · ${result.blocked}`:""].filter(Boolean).join(" · "));
@@ -1912,9 +1926,59 @@ function downloadByLink() {
       <p class="note">${esc(fill("playlistSummary",{total:data.total,present:data.ready+data.queued,missing:data.missing}))}
         ${data.removed?` · ${esc(fill("playlistRemovedCount",{count:data.removed}))}`:""}</p>
       ${data.playlist?`<p class="note">${esc(fill("playlistLinked",{name:data.playlist.name}))}</p>`:""}
-      <ol class="playlist-preview-list">${data.entries.map(entry=>`<li class="${entry.state}">
-        <span>${esc(entry.title)}</span><small>${entry.duration?`${duration(entry.duration)} · `:""}${t(stateLabel[entry.state])}</small></li>`).join("")}</ol>`;
+      <ol class="playlist-preview-list"></ol><div class="playlist-resolutions"></div>`;
+    paintResolutions(data);
+    lookupPlaylistResolutions(data);
   }
+  // Missing videos are listed one at a time before downloading, so a resolution they lack shows up here.
+  const playlistLookupLimit = 30;
+  const requestedQuality = () => String(form.elements.pref_quality?.value
+    || {...state.settings,...channelOf(form.elements.channel.value)?.overrides}.quality);
+  const fallbackChoice = () => form.querySelector('[name="qualityFallback"]:checked')?.value || "below";
+  function pickFor(offered, choice, requested) {
+    const lower=offered.filter(value=>value<Number(requested)), higher=offered.filter(value=>value>Number(requested));
+    return choice==="above" ? (higher.length?Math.min(...higher):Math.max(...offered)) : (lower.length?Math.max(...lower):Math.min(...offered));
+  }
+  function paintResolutions(data) {
+    if (preview!==data) return;
+    const box=get("playlist-preview"), list=box.querySelector(".playlist-preview-list");
+    const requested=requestedQuality(), choice=fallbackChoice();
+    const missing=data.entries.filter(entry=>entry.state==="missing");
+    const checked=missing.slice(0,playlistLookupLimit);
+    const waiting=checked.filter(entry=>!knownResolutions.has(entry.id)&&!data.unreadable?.has(entry.id)).length;
+    const lacking=checked.filter(entry=>lacksResolution(requested,knownResolutions.get(entry.id)||[]));
+    list.innerHTML=data.entries.map(entry=>{
+      const offered=knownResolutions.get(entry.id)||[];
+      const gap=entry.state==="missing"&&lacksResolution(requested,offered);
+      const outcome=gap?(choice==="ask"?t("resolutionAskLater"):`${t("resolutionWillUse")} ${pickFor(offered,choice,requested)}p`):"";
+      return `<li class="${entry.state}"><span>${esc(entry.title)}</span><small>${entry.duration?`${duration(entry.duration)} · `:""}${t(stateLabel[entry.state])}</small>
+        ${gap?`<small class="resolution-gap">${esc(fill("resolutionGap",{quality:requested,offered:offered.map(value=>`${value}p`).join(", ")}))} · ${esc(outcome)}</small>`:""}</li>`;
+    }).join("");
+    const unchecked=missing.length-checked.length;
+    const extra=box.querySelector(".playlist-resolutions");
+    const showChoice=/^\d+$/.test(requested)&&(lacking.length||unchecked);
+    extra.innerHTML=`${waiting?`<p class="note">${t("checkingResolutions")} ${checked.length-waiting}/${checked.length}</p>
+        <progress max="${checked.length}" value="${checked.length-waiting}"></progress>`:""}
+      ${showChoice?`<fieldset class="resolution-fallback"><legend>${esc(lacking.length
+          ? fill("playlistLacking",{count:lacking.length,total:checked.length,quality:requested})
+          : fill("playlistUnchecked",{quality:requested}))}</legend>
+        ${[["below","resolutionBelow"],["above","resolutionAbove"],["ask","resolutionAsk"]].map(([value,label])=>
+          `<label class="check"><input type="radio" name="qualityFallback" value="${value}" ${value===choice?"checked":""}>${t(label)}</label>`).join("")}
+        ${unchecked?`<p class="note">${esc(fill("playlistUncheckedNote",{count:unchecked}))}</p>`:""}</fieldset>`:""}`;
+  }
+  async function lookupPlaylistResolutions(data) {
+    data.unreadable = data.unreadable || new Set();
+    for (const entry of data.entries.filter(item=>item.state==="missing").slice(0,playlistLookupLimit)) {
+      if (preview!==data||!modal.open) return;
+      if (knownResolutions.has(entry.id)||data.unreadable.has(entry.id)) continue;
+      try { await lookupResolutions(watchUrl(entry.id)); } catch { data.unreadable.add(entry.id); }
+      paintResolutions(data);
+    }
+    paintResolutions(data);
+  }
+  form.addEventListener("change", event => {
+    if (preview && (event.target.name==="qualityFallback"||event.target.name==="pref_quality"||event.target.name==="channel")) paintResolutions(preview);
+  });
   const changeKind = () => {
     const playlist = kind()==="playlist";
     get("link-kind-note").textContent = t(playlist?"linkPlaylistNote":"linkVideoNote");
@@ -2005,7 +2069,8 @@ function editChannel(channel, videoId) {
     <p class="note">${t("channelOrganizationHelp")}</p>${field("name",channel?.name,"required maxlength=100")}
     <small class="note">${t("channelNameHelp")}</small>
     <label>${t("tags")}<input name="tags" maxlength="960" value="${esc((channel?.tags||[]).join(", "))}" placeholder="${t("tagsPlaceholder")}"></label>
-    <small class="note">${t("tagsHelp")}</small></fieldset>`;
+    <small class="note">${t("tagsHelp")}</small>
+    ${checked("listed",t("showInSidebar"),channel?channel.listed!==0:true)}<small class="note">${t("showInSidebarHelp")}</small></fieldset>`;
   const source = channel?.source ? `<fieldset class="channel-section"><legend>${t("channelSource")}</legend>
     <p class="note">${t("channelSourceHelp")}</p>${field("channelUrl",channel.source,"type=url")}
     ${checked("auto",t("auto"),channel.auto)}<small class="note">${t("autoNote")}</small></fieldset>` : "";
@@ -2023,7 +2088,7 @@ function editChannel(channel, videoId) {
         title_filter:data.get("titleFilter") ?? channel?.title_filter ?? "",
         ...(!channel?.source?{appearance:readAppearance(data)}:{}),
         tags:data.get("tags").split(",").map(tag=>tag.trim()).filter(Boolean),
-        ...(channel?{source:data.get("channelUrl")}:{})});
+        listed:data.has("listed"),...(channel?{source:data.get("channelUrl")}:{})});
     if (videoId) {
       createdId=result.id;
       await api(`/videos/${videoId}/move`,"POST",{channel:createdId});
@@ -2682,8 +2747,11 @@ function watch(item, initialJobs=[], autoplay=false) {
     const channelMarkup = origin.avatar
       ? `<img class="channel-avatar" src="/source-branding/${video.id}/${encodeURIComponent(origin.avatar)}" alt="">`
       : sameChannel ? channelAvatar(channel) : `<span class="channel-avatar placeholder">${icon("folder")}</span>`;
+    // A loose video's channel opens like any other; it is kept out of the sidebar until the user shows it there.
     const channelHtml = sameChannel
       ? `<button type="button" class="source-channel flat" data-action="scope" data-value="channel:${channel.id}">${channelMarkup}${author}</button>`
+      : video.source_channel_url
+      ? `<button type="button" class="source-channel flat" data-action="sourceChannel" data-value="${video.id}">${channelMarkup}${author}</button>`
       : `${channelMarkup}<strong>${author}</strong>`;
     const channelSlot = get("watch-channel");
     if (channelSlot.dataset.markup !== channelHtml) {
@@ -3181,6 +3249,12 @@ async function act(action,value) {
       });break;
     case "localChannel": editChannel();break;
     case "edit": editChannel(channelOf(value));break;
+    case "sourceChannel": {
+      const {id}=await api(`/videos/${value}/source-channel`,"POST",{});
+      await refresh();
+      showLibrary(`channel:${id}`);
+      break;
+    }
     case "profile":
       await api(`/channels/${value}/profile`,"POST",{force:true});
       pendingLocalizedProfile={key:`${value}:${locale}`,until:performance.now()+45000};

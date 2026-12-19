@@ -226,11 +226,11 @@ GridTube puts videos in the archive's `library/` folder, one directory per video
 
 Each playlist also has a UTF-8 `playlist.m3u8` in the archive's `Playlists/` directory. Copy `library/` and `Playlists/` together to retain the relative paths. For a single playlist, use **Export playlist as ZIP** in its header. The archive contains the playlist, videos and available sidecars with paths relative to the extracted folder.
 
-### Access the archive from Nextcloud
+### Access the archive from other apps
 
-Point Nextcloud local external storage at the archive's `library/` directory and name the mount **Videos**. This keeps partial downloads and playback cache outside the Nextcloud mount. You can download copies directly from Nextcloud.
+The archive is a plain folder, so a file manager, a network share or a file sync service can open it. Share only the `library/` directory: partial downloads and the playback cache live in `work/`, outside it. Copies of videos can be taken straight from there.
 
-After deleting a video or moving its folder in Nextcloud, open **Settings → System → Check archive files** in GridTube. When moving a video between channel directories already in the archive, move its entire folder, retaining the `[ID]` suffix and the `video.json` manifest. Moving only the MP4 or WebM out of its folder puts the video in **Removed**.
+After deleting a video or moving its folder outside GridTube, open **Settings → System → Check archive files** in GridTube. When moving a video between channel directories already in the archive, move its entire folder, retaining the `[ID]` suffix and the `video.json` manifest. Moving only the MP4 or WebM out of its folder puts the video in **Removed**.
 
 The same check also measures every saved file and lists those whose audio or picture ends before the video does, which happens when a download is cut short. Such a video shows a notice in the player with **Download again**: the current copy stays playable until the new one is published, then replaces it in the same folder. New downloads are checked as they finish: a stream that ends early is downloaded again (up to three times), and a capture that still comes out short fails instead of being saved. When YouTube itself always serves a shorter stream, the copy is kept and the player says so.
 
@@ -255,6 +255,12 @@ Under **Settings → System → Import from YouTube**, choose a [Google Takeout]
 - The **watch history** can mark those videos as watched and, optionally, queue the missing ones. History often lists thousands of videos.
 
 Importing the same export again skips channels and playlists that already exist.
+
+### Channels of loose videos and the sidebar
+
+A video saved on its own, from a link or a playlist, stays in **Unfiled**, but the player still shows its YouTube channel with name, picture and description. Selecting the channel opens its page like any other, with its banner and the loose videos it has in the archive. That channel is kept out of the sidebar. Each channel's **Edit channel** dialog has **Show in the channel sidebar** to put it there or take any channel away from it. Adding the same channel later with **Add channel** reuses it and shows it in the sidebar.
+
+When a playlist is checked in **Download link**, GridTube lists which of the missing videos lack the chosen resolution and what they offer. Choose to use the nearest resolution below, the nearest above, or to leave those videos in the queue so you pick one for each. Videos beyond the first 30 are checked when they download, with the same rule.
 
 **Clear app data** resets the catalog, preferences and generated files. The default confirmation is `RESET` and keeps the media in `library/`. With disk deletion selected, type `RESET MEDIA` to also erase that library. Restore and reset apply when the service restarts.
 

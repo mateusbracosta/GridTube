@@ -132,7 +132,8 @@ CREATE TABLE IF NOT EXISTS system_event (
 CREATE TABLE IF NOT EXISTS channel (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT NOT NULL, source TEXT UNIQUE,
     overrides TEXT NOT NULL, auto INTEGER DEFAULT 0, next_sync INTEGER NOT NULL DEFAULT 0,
-    baseline INTEGER NOT NULL DEFAULT 0, title_filter TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]'
+    baseline INTEGER NOT NULL DEFAULT 0, title_filter TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
+    listed INTEGER NOT NULL DEFAULT 1 CHECK(listed IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS playlist (
     id TEXT PRIMARY KEY, name TEXT NOT NULL,
@@ -406,6 +407,8 @@ class Archive:
                 db.execute("ALTER TABLE channel ADD COLUMN title_filter TEXT NOT NULL DEFAULT ''")
             if "tags" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
                 db.execute("ALTER TABLE channel ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+            if "listed" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
+                db.execute("ALTER TABLE channel ADD COLUMN listed INTEGER NOT NULL DEFAULT 1 CHECK(listed IN (0,1))")
             if "playlists_state" not in {row["name"] for row in db.execute("PRAGMA table_info(scan)")}:
                 db.execute("ALTER TABLE scan ADD COLUMN playlists_state TEXT NOT NULL DEFAULT 'idle'")
                 db.execute("UPDATE scan SET state='stale' WHERE state='ready'")
@@ -966,7 +969,7 @@ class Archive:
         names = {"ready": "ready", "queued": "queued", "running": "queued", "cancelling": "queued", "removed": "removed"}
         return {video["id"]: names.get(states.get(video["id"]), "missing") for video in videos}
 
-    def download_loose_playlist(self, playlist_id, channel_id, overrides):
+    def download_loose_playlist(self, playlist_id, channel_id, overrides, fallback="ask"):
         """Mirror a YouTube playlist as a GridTube playlist; only videos not in the library yet are downloaded."""
         listing = self.read_loose_playlist(playlist_id)
         source = LOOSE_PLAYLIST_SOURCE + playlist_id
@@ -978,6 +981,8 @@ class Archive:
                 prefs = {**self.effective(db, channel), **overrides}
                 target, linked = self.mirror_playlist(db, source, playlist_id, listing["title"], listing["videos"],
                                                       channel, prefs, overrides, counts)
+                if fallback in {"below", "above"}:
+                    self.set_resolution_fallback(db, counts.get("queued_ids", []), fallback)
                 name = db.execute("SELECT name FROM playlist WHERE id=?", (target,)).fetchone()["name"]
             self.refresh_playlist_files([target])
         self.changed.set()
@@ -1028,6 +1033,8 @@ class Archive:
                 WHERE id=? AND state='failed'""", (channel["id"] if channel else None, encode(prefs),
                                                   encode(overrides), video["id"])).rowcount
             counts["queued"] += requeued
+            if requeued:
+                counts.setdefault("queued_ids", []).append(video["id"])
 
     def preview_takeout(self, files):
         export = youtube_takeout.read_export(files)
@@ -1754,6 +1761,46 @@ class Archive:
         except OSError:
             logging.warning("Could not clear temporary inputs for %s", video_id)
 
+    def set_resolution_fallback(self, db, video_ids, choice):
+        """Remember how each queued video picks a resolution when the requested one is missing.
+
+        Videos whose resolutions were already listed get the picked resolution at once; the others
+        keep the rule and apply it when YouTube reports the missing resolution during the download."""
+        now = timestamp()
+        for video_id in video_ids:
+            row = db.execute("SELECT * FROM video WHERE id=? AND state='queued'", (video_id,)).fetchone()
+            if row is None:
+                continue
+            prefs, overrides = json.loads(row["prefs"]), json.loads(row["capture_overrides"])
+            metadata = json.loads(row["metadata"] or "{}")
+            cached = self.resolution_cache.get(video_id)
+            offered = cached[1] if cached and cached[0] > now else None
+            requested = str(prefs.get("quality"))
+            if offered and requested.isdigit() and int(requested) not in offered:
+                prefs["quality"] = overrides["quality"] = picked_resolution(choice, requested, offered)
+            elif not offered:
+                metadata["quality_fallback"] = choice
+            db.execute("UPDATE video SET prefs=?,capture_overrides=?,metadata=? WHERE id=?",
+                       (encode(prefs), encode(overrides), encode(metadata) if metadata else None, video_id))
+
+    def apply_resolution_fallback(self, db, row, offered):
+        metadata = json.loads(row["metadata"] or "{}")
+        choice = metadata.pop("quality_fallback", None)
+        if choice not in {"below", "above"}:
+            return False
+        prefs, overrides = json.loads(row["prefs"]), json.loads(row["capture_overrides"])
+        previous = prefs.get("quality")
+        quality = picked_resolution(choice, previous, offered)
+        if quality is None or quality == str(previous):
+            return False
+        prefs["quality"] = overrides["quality"] = quality
+        db.execute("""UPDATE video SET state='queued',error=NULL,percent=0,progress_phase=NULL,progress_estimated=0,
+            pending_folder=NULL,pending_channel=NULL,prefs=?,capture_overrides=?,metadata=? WHERE id=?""",
+                   (encode(prefs), encode(overrides), encode(metadata) if metadata else None, row["id"]))
+        system_event(db, "downloads", "resolution_fallback", f"{row['title']} · {previous}p → {quality}p")
+        self.changed.set()
+        return True
+
     def await_resolution_choice(self, db, row, offered):
         metadata = json.loads(row["metadata"] or "{}")
         metadata["offered_resolutions"] = offered
@@ -1867,6 +1914,8 @@ class Archive:
                 row = db.execute("SELECT * FROM video WHERE id=?", (item["id"],)).fetchone()
                 if row["state"] == "cancelling":
                     self.finish_cancellation(db, row)
+                elif isinstance(exc, collector.ResolutionChoiceNeeded) and self.apply_resolution_fallback(db, row, exc.offered):
+                    pass
                 elif isinstance(exc, collector.ResolutionChoiceNeeded) and not self.keep_previous_copy(db, row):
                     self.await_resolution_choice(db, row, exc.offered)
                 elif isinstance(exc, collector.ResolutionChoiceNeeded):
@@ -3111,11 +3160,23 @@ def create_app(data=None, root=None, workers=True):
         with archive.files_lock, archive.db() as db:
             scan = db.execute("SELECT * FROM scan WHERE source=?", (source,)).fetchone() if source else None
             name = label(data.get("name") or (scan["name"] if scan else None))
-            channel = archive.create_channel(db, name, source,
-                                             preferences(data.get("overrides", {}), partial=True),
-                                             bool(source and data.get("auto") is True),
-                                             checked_rule(data.get("title_filter", "")))
+            hidden = db.execute("SELECT id FROM channel WHERE source=? AND listed=0", (source,)).fetchone() if source else None
+            if hidden:
+                # A channel opened from a loose video joins the sidebar when it is added for real.
+                db.execute("""UPDATE channel SET name=?,overrides=?,auto=?,title_filter=?,listed=1,next_sync=0,baseline=0
+                    WHERE id=?""", (name, encode(preferences(data.get("overrides", {}), partial=True)),
+                                    int(data.get("auto") is True), checked_rule(data.get("title_filter", "")), hidden["id"]))
+                channel = archive.channel(db, hidden["id"])
+            else:
+                channel = archive.create_channel(db, name, source,
+                                                 preferences(data.get("overrides", {}), partial=True),
+                                                 bool(source and data.get("auto") is True),
+                                                 checked_rule(data.get("title_filter", "")))
             db.execute("UPDATE channel SET tags=? WHERE id=?", (encode(checked_tags(data.get("tags", []))), channel["id"]))
+            if data.get("listed", True) is not True:
+                if data["listed"] is not False:
+                    raise ValueError("invalid_preferences")
+                db.execute("UPDATE channel SET listed=0 WHERE id=?", (channel["id"],))
             if not source and "appearance" in data:
                 save_collection_appearance(db, "channel_style", channel["id"], data["appearance"])
             if data.get("description"):
@@ -3134,6 +3195,28 @@ def create_app(data=None, root=None, workers=True):
         archive.changed.set()
         return jsonify(id=channel["id"], queued=queued, blocked=blocked), 201
 
+    @app.post("/api/videos/<video_id>/source-channel")
+    def open_source_channel(video_id):
+        """The channel page of a loose video's YouTube channel; it is created hidden from the sidebar if needed."""
+        local_change()
+        with archive.files_lock, archive.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM video WHERE id=?", (video_id,)).fetchone()
+            if row is None:
+                abort(404)
+            metadata = json.loads(row["metadata"] or "{}")
+            source = metadata.get("source_channel_url")
+            if not source or collector.youtube_url(source, "channel")[0] != source:
+                raise ValueError("source_channel_unknown")
+            existing = db.execute("SELECT id FROM channel WHERE source=?", (source,)).fetchone()
+            if existing:
+                return jsonify(id=existing["id"], created=False)
+            profile = db.execute("SELECT profile FROM channel_profile WHERE source=?", (source,)).fetchone()
+            name = (json.loads(profile["profile"]).get("name") if profile else None) or metadata.get("source_channel") or source
+            channel = archive.create_channel(db, label(str(name)[:100]), source, {}, False)
+            db.execute("UPDATE channel SET listed=0 WHERE id=?", (channel["id"],))
+        return jsonify(id=channel["id"], created=True), 201
+
     @app.put("/api/channels/<channel_id>")
     def update_channel(channel_id):
         data = body()
@@ -3150,6 +3233,10 @@ def create_app(data=None, root=None, workers=True):
             if "title_filter" in data:
                 db.execute("UPDATE channel SET title_filter=? WHERE id=?",
                            (checked_rule(data["title_filter"]), channel_id))
+            if "listed" in data:
+                if type(data["listed"]) is not bool:
+                    raise ValueError("invalid_preferences")
+                db.execute("UPDATE channel SET listed=? WHERE id=?", (int(data["listed"]), channel_id))
             if "description" in data:
                 db.execute("""INSERT INTO channel_description VALUES (?,?) ON CONFLICT(channel_id)
                     DO UPDATE SET description=excluded.description""", (channel_id, checked_description(data["description"])))
@@ -3322,7 +3409,10 @@ def create_app(data=None, root=None, workers=True):
         data = body()
         playlist_id = collector.playlist_link(data.get("url"))
         overrides = capture_preferences(data.get("overrides", {}))
-        return jsonify(archive.download_loose_playlist(playlist_id, data.get("channel"), overrides))
+        fallback = data.get("quality_fallback", "ask")
+        if fallback not in {"ask", "below", "above"}:
+            raise ValueError("invalid_resolution_choice")
+        return jsonify(archive.download_loose_playlist(playlist_id, data.get("channel"), overrides, fallback))
 
     @app.delete("/api/downloads/<video_id>")
     def cancel_download(video_id):
@@ -3383,8 +3473,10 @@ def create_app(data=None, root=None, workers=True):
         elif scope == "watched":
             where += " AND watched=1"
         elif scope.startswith("channel:"):
-            where += " AND channel_id=?"
-            params.append(scope.split(":", 1)[1])
+            # Loose videos from this YouTube channel appear on its page too; they stay in Unfiled.
+            where += """ AND (channel_id=? OR (channel_id IS NULL AND json_extract(metadata,'$.source_channel_url')
+                IN (SELECT source FROM channel WHERE id=? AND source IS NOT NULL)))"""
+            params.extend((scope.split(":", 1)[1], scope.split(":", 1)[1]))
             youtube_playlist = request.args.get("youtube_playlist", "")
             if youtube_playlist:
                 if not collector.PLAYLIST_ID.fullmatch(youtube_playlist):

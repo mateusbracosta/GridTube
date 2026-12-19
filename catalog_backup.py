@@ -50,6 +50,7 @@ def load_backup(upload, target, schema, validate):
                 row.setdefault("ignored", 0)
             if table == "channel" and isinstance(row, dict):
                 row.setdefault("tags", "[]")
+                row.setdefault("listed", 1)
             if table == "playlist" and isinstance(row, dict):
                 row.setdefault("description", "")
                 row.setdefault("tags", "[]")

@@ -594,7 +594,11 @@ a.history-title:hover{text-decoration:underline}
 .playlist-preview-list li{padding:3px 0}
 .playlist-preview-list li span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .playlist-preview-list li small{color:var(--muted)}
-.playlist-preview-list li.missing small{color:var(--accent)}
+.playlist-preview-list li small{display:block}
+.playlist-preview-list li small.resolution-gap{color:var(--warning)}
+.playlist-resolutions{display:grid;gap:8px;margin-top:10px}
+.playlist-resolutions progress{width:100%}
+.resolution-fallback{display:grid;gap:6px;border:1px solid var(--edge);border-radius:7px;padding:10px}
 .full-backup-list{display:grid;gap:6px;list-style:none;margin:0;padding:0}
 .full-backup-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px;background:var(--inside);border-radius:7px}
 .full-backup-list li>div:first-child{display:grid;gap:2px}
