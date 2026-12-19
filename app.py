@@ -2098,7 +2098,9 @@ class Archive:
             job = dict(self.full_job)
         try:
             backups = full_backup.list_backups(self.backups)
-            free = shutil.disk_usage(self.backups).free if self.backups.is_dir() else None
+            # Before the first backup the folder does not exist yet; measure the drive it will be created on.
+            existing = next((folder for folder in (self.backups, *self.backups.parents) if folder.is_dir()), None)
+            free = shutil.disk_usage(existing).free if existing else None
         except OSError:
             backups, free = [], None
         return {"location": str(self.backups), "backups": backups, "free_bytes": free, "job": job}
