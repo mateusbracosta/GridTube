@@ -517,7 +517,50 @@ const translations = {
   titleFilter: ["Título deve conter","Title must contain"],
   titleExample: ["Ex.: Sobrevivendo","E.g. Survival"],
   title_filter_mismatch: ["O título não contém o texto exigido pelo canal.","The title does not contain the channel's required text."],
-  invalid_title_filter: ["Use até 120 caracteres.","Use up to 120 characters."]
+  invalid_title_filter: ["Use até 120 caracteres.","Use up to 120 characters."],
+  redownloadMissing: ["Baixar de novo os vídeos que não estiverem no acervo","Download again the videos missing from the archive"],
+  fullBackupTitle: ["Backup completo com vídeos","Full backup with videos"],
+  fullBackupHelp: ["Grava o catálogo e uma cópia de todos os vídeos numa pasta do disco. Pode levar muito tempo e ocupa o mesmo espaço do acervo. Para proteger contra falha do HD, monte essa pasta em outro disco.","Saves the catalog and a copy of every video in a folder on disk. It can take a long time and uses as much space as the archive. To survive a drive failure, mount this folder on another disk."],
+  createFullBackup: ["Criar backup completo","Create full backup"],
+  fullBackupConfirm: ["O backup completo copia todos os vídeos e pode levar muito tempo. Os downloads continuam enquanto isso. Começar agora?","The full backup copies every video and can take a long time. Downloads continue meanwhile. Start now?"],
+  fullRestoreConfirm: ["Os vídeos do backup serão copiados para o acervo e depois o catálogo será substituído, com reinício do GridTube. Pode levar muito tempo. Continuar?","The backup's videos will be copied into the archive, then the catalog is replaced and GridTube restarts. This can take a long time. Continue?"],
+  fullBackupDeleteConfirm: ["Apagar este backup completo do disco? Isso não pode ser desfeito.","Delete this full backup from disk? This cannot be undone."],
+  fullBackupFolder: ["Pasta:","Folder:"],
+  freeSpace: ["livre:","free:"],
+  fullBackupPreparing: ["Preparando o backup…","Preparing the backup…"],
+  fullBackupCopying: ["Copiando os vídeos para o backup","Copying videos to the backup"],
+  fullRestoreCopying: ["Copiando os vídeos do backup para o acervo","Copying videos from the backup to the archive"],
+  fullBackupCancelled: ["Operação cancelada.","Operation cancelled."],
+  fullBackupNone: ["Nenhum backup completo nesta pasta.","No full backups in this folder."],
+  deleteBackup: ["Apagar","Delete"],
+  full_backup_created: ["Backup completo criado.","Full backup created."],
+  full_backup_failed: ["O backup completo não foi concluído. Consulte o registro de atividade.","The full backup did not finish. Check the activity log."],
+  full_backup_cancelled: ["Backup completo cancelado.","Full backup cancelled."],
+  full_backup_deleted: ["Backup completo apagado.","Full backup deleted."],
+  full_backup_busy: ["Já existe um backup ou uma restauração completa em andamento.","A full backup or restore is already running."],
+  full_backup_no_space: ["Não há espaço livre suficiente no disco de destino.","There is not enough free space on the destination disk."],
+  full_backup_missing: ["Este backup completo não foi encontrado ou está incompleto.","This full backup was not found or is incomplete."],
+  backup_missing_queued: ["Vídeos sem arquivo colocados na fila de download","Videos without files added to the download queue"],
+  takeoutTitle: ["Importar do YouTube","Import from YouTube"],
+  takeoutHelp: ["Use o export do Google Takeout (takeout.google.com) com os dados do YouTube: inscrições, playlists e histórico. Escolha o .zip ou os arquivos .csv, .json e .html. Para um arquivo menor, desmarque os vídeos enviados por você no Takeout.","Use your Google Takeout export (takeout.google.com) with YouTube data: subscriptions, playlists and history. Choose the .zip or the .csv, .json and .html files. For a smaller file, untick your own uploaded videos in Takeout."],
+  takeoutChoose: ["Escolher arquivos do Takeout","Choose Takeout files"],
+  takeoutReading: ["Lendo o export do YouTube…","Reading the YouTube export…"],
+  takeoutCount: ["{total} vídeos, {present} já no acervo","{total} videos, {present} already in the archive"],
+  takeoutChannels: ["Inscrições","Subscriptions"],
+  takeoutAddChannels: ["Adicionar {count} de {total} canais inscritos","Add {count} of {total} subscribed channels"],
+  takeoutChannelsHelp: ["Os canais entram sem baixar o catálogo antigo. Com a opção marcada, os vídeos novos de cada canal são baixados conforme forem publicados.","Channels are added without downloading their back catalog. With the option ticked, each channel's new videos are downloaded as they are published."],
+  takeoutNothing: ["Nada encontrado nos arquivos escolhidos.","Nothing found in the chosen files."],
+  takeoutPlaylistsHelp: ["Cada playlist marcada vira uma playlist do GridTube; os vídeos que faltam entram na fila de download.","Each ticked playlist becomes a GridTube playlist; missing videos join the download queue."],
+  takeoutHistory: ["Histórico do YouTube","YouTube history"],
+  takeoutMarkWatched: ["Marcar esses vídeos como assistidos","Mark these videos as watched"],
+  takeoutDownloadHistory: ["Baixar também os {count} vídeos do histórico que faltam","Also download the {count} history videos that are missing"],
+  takeoutHistoryHelp: ["O histórico costuma ter milhares de vídeos; baixá-los pode ocupar muito espaço e levar dias.","History often has thousands of videos; downloading them can use a lot of space and take days."],
+  takeoutImport: ["Importar","Import"],
+  takeoutDone: ["Importado: {channels} canais, {playlists} playlists, {queued} vídeos na fila, {present} já no acervo, {watched} marcados como assistidos.","Imported: {channels} channels, {playlists} playlists, {queued} videos queued, {present} already in the archive, {watched} marked as watched."],
+  takeout_invalid: ["Não foi possível ler esse export do YouTube.","Could not read this YouTube export."],
+  takeout_empty: ["Nenhuma inscrição, playlist ou histórico encontrado nesses arquivos.","No subscriptions, playlists or history found in these files."],
+  takeout_preview_missing: ["Escolha os arquivos do Takeout novamente.","Choose the Takeout files again."],
+  takeout_file_too_large: ["Um dos arquivos é grande demais. Envie só inscrições, playlists e histórico.","One of the files is too large. Send only subscriptions, playlists and history."],
 };
 
 const paths = {
@@ -922,7 +965,7 @@ async function loadLibrary() {
       </div></section><div class="section-head"><h2>${t("recent")}</h2></div>` :
       channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${playlist?
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
-        ${playlist.youtube&&!playlist.youtube.channel?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
+        ${playlist.youtube&&!playlist.youtube.channel&&!playlist.youtube.id.startsWith("takeout-")&&playlist.youtube.id!=="WL"?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
         <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
     const linkedChannel=playlist?.youtube&&channelOf(playlist.youtube.channel);
@@ -1321,9 +1364,22 @@ function openSettings() {
         <div class="system-actions"><a class="accent" href="/api/system/backup" download>${t("exportBackup")}</a>
           <button id="restore-backup" type="button">${t("restoreBackup")}</button></div>
         <input id="backup-file" type="file" accept=".jsonl" aria-label="${t("importBackup")}" hidden>
+        <label class="check"><input id="backup-redownload" type="checkbox">${t("redownloadMissing")}</label>
         <p class="note">${t("backupRestoreHelp")}</p><p class="note">${t("restoreWarning")}</p>
         <p id="backup-preview"></p><p id="backup-error" role="alert"></p>
         <p id="system-change-status" role="status"></p></section>
+      <section class="system-card" id="full-backup-card"><h3>${t("fullBackupTitle")}</h3>
+        <p class="note">${t("fullBackupHelp")}</p><p class="note" id="full-backup-location"></p>
+        <div class="system-actions">${btn("createFullBackup",t("createFullBackup"),"","accent")}${btn("cancelFullBackup",t("cancelDownload"),"","flat")}</div>
+        <div id="full-backup-progress" class="job-progress" hidden><div><small></small><span></span></div><progress max="100"></progress></div>
+        <p id="full-backup-status" role="status"></p><p id="full-backup-error" role="alert"></p>
+        <ul id="full-backup-list" class="full-backup-list"></ul></section>
+      <section class="system-card" id="takeout-card"><h3>${t("takeoutTitle")}</h3>
+        <p class="note">${t("takeoutHelp")}</p>
+        <div class="system-actions"><button id="takeout-choose" type="button">${t("takeoutChoose")}</button></div>
+        <input id="takeout-files" type="file" multiple accept=".zip,.csv,.json,.html" aria-label="${t("takeoutChoose")}" hidden>
+        <form id="takeout-form" class="stack" hidden></form>
+        <p id="takeout-status" role="status"></p><p id="takeout-error" role="alert"></p></section>
       <section class="system-card"><h3>${t("libraryCheck")}</h3><p class="note">${t("libraryCheckHelp")}</p>
         <form id="library-check-form" class="stack">
           <p id="library-check-result" role="status"></p><p role="alert"></p>
@@ -1386,7 +1442,7 @@ function openSettings() {
       const summary = `${preview.channel} ${t("channels").toLowerCase()} · ${preview.playlist} ${t("playlists").toLowerCase()} · ${preview.video} ${t("videos").toLowerCase()}`;
       get("backup-preview").textContent = preview.missing ? `${summary}. ${preview.missing} ${t("backupMissingFiles")}.` : summary;
       changeStatus.textContent = t("backupRestoring");
-      await applySystemChange("/system/backup/restore",{token:preview.token});
+      await applySystemChange("/system/backup/restore",{token:preview.token,redownload_missing:get("backup-redownload").checked});
     } catch (error) {
       changeStatus.textContent = "";
       backupError.textContent = t(error.message);
@@ -1396,6 +1452,8 @@ function openSettings() {
       restoreButton.disabled = Boolean(sessionStorage.getItem("gridtube.restoreToken"));
     }
   };
+  bindFullBackups();
+  bindTakeout();
   const reset = get("reset-data-form");
   reset.elements.disk.onchange = () => {
     get("reset-word").textContent = reset.elements.disk.checked ? "RESET MEDIA" : "RESET";
@@ -1424,6 +1482,154 @@ async function applySystemChange(path, data) {
   get("system-change-status").scrollIntoView({block:"nearest"});
 }
 
+function formatSize(bytes) {
+  if (!Number.isFinite(bytes)) return "";
+  const units = ["B","KB","MB","GB","TB"];
+  let value = bytes, unit = 0;
+  while (value >= 1024 && unit < units.length-1) { value /= 1024; unit += 1; }
+  return `${new Intl.NumberFormat(locale,{maximumFractionDigits:unit>2?1:0}).format(value)} ${units[unit]}`;
+}
+
+function bindFullBackups() {
+  const card = get("full-backup-card");
+  card.querySelector('[data-action="cancelFullBackup"]').hidden = true;
+  card.addEventListener("click", async event => {
+    const button = event.target.closest("button[data-full]");
+    const action = event.target.closest("[data-action]")?.dataset.action;
+    const error = get("full-backup-error");
+    try {
+      if (action === "createFullBackup") {
+        if (!window.confirm(t("fullBackupConfirm"))) return;
+        event.stopPropagation();
+        error.textContent = "";
+        await api("/system/full-backups","POST",{});
+      } else if (action === "cancelFullBackup") {
+        event.stopPropagation();
+        await api("/system/full-backups/cancel","POST",{});
+      } else if (button?.dataset.full === "restore") {
+        if (!window.confirm(t("fullRestoreConfirm"))) return;
+        error.textContent = "";
+        sessionStorage.setItem("gridtube.fullRestore",button.dataset.name);
+        await api(`/system/full-backups/${encodeURIComponent(button.dataset.name)}/restore`,"POST",{});
+      } else if (button?.dataset.full === "delete") {
+        if (!window.confirm(t("fullBackupDeleteConfirm"))) return;
+        await api(`/system/full-backups/${encodeURIComponent(button.dataset.name)}`,"DELETE",{});
+      } else return;
+    } catch (failure) {
+      if (button?.dataset.full === "restore") sessionStorage.removeItem("gridtube.fullRestore");
+      error.textContent = t(failure.message);
+    }
+    await pollFullBackups();
+  }, true);
+  pollFullBackups();
+}
+
+async function pollFullBackups() {
+  const card = get("full-backup-card");
+  if (!card || card.dataset.fetching) return;
+  card.dataset.fetching = "1";
+  try {
+    const status = await api("/system/full-backups");
+    if (!card.isConnected) return;
+    const {job} = status, running = job.state === "running";
+    get("full-backup-location").textContent = `${t("fullBackupFolder")} ${status.location}`
+      + (Number.isFinite(status.free_bytes) ? ` · ${t("freeSpace")} ${formatSize(status.free_bytes)}` : "");
+    card.querySelector('[data-action="createFullBackup"]').disabled = running;
+    card.querySelector('[data-action="cancelFullBackup"]').hidden = !running;
+    const progress = get("full-backup-progress");
+    progress.hidden = !running;
+    if (running) {
+      const phase = t(job.phase === "copying" ? job.kind === "restore" ? "fullRestoreCopying" : "fullBackupCopying"
+        : job.phase === "checking" ? "backupValidating" : "fullBackupPreparing");
+      progress.querySelector("small").textContent = phase;
+      progress.querySelector("span").textContent = job.total ? `${formatSize(job.done)} / ${formatSize(job.total)}` : "";
+      const bar = progress.querySelector("progress");
+      if (job.total) bar.value = Math.min(100, Math.floor(job.done*100/job.total)); else bar.removeAttribute("value");
+    }
+    const pendingRestore = sessionStorage.getItem("gridtube.fullRestore");
+    get("full-backup-status").textContent = running ? "" : job.state === "failed" ? "" :
+      job.state === "cancelled" ? t("fullBackupCancelled") : job.state === "done" && job.kind === "backup" ? t("full_backup_created") : "";
+    get("full-backup-error").textContent = job.state === "failed" ? t(job.error || "full_backup_failed") : get("full-backup-error").textContent;
+    if (pendingRestore && job.kind === "restore" && job.name === pendingRestore && job.state !== "running") {
+      sessionStorage.removeItem("gridtube.fullRestore");
+      if (job.state === "done" && job.preview) {
+        const preview = job.preview;
+        const summary = `${preview.channel} ${t("channels").toLowerCase()} · ${preview.playlist} ${t("playlists").toLowerCase()} · ${preview.video} ${t("videos").toLowerCase()}`;
+        get("backup-preview").textContent = preview.missing ? `${summary}. ${preview.missing} ${t("backupMissingFiles")}.` : summary;
+        get("system-change-status").textContent = t("backupRestoring");
+        await applySystemChange("/system/backup/restore",{token:preview.token,redownload_missing:get("backup-redownload").checked});
+      }
+    }
+    const signature = JSON.stringify([status.backups,running]);
+    const list = get("full-backup-list");
+    if (list.dataset.rendered !== signature) {
+      const date = new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"medium"});
+      list.innerHTML = status.backups.length ? status.backups.map(item=>`<li><div><strong>${esc(date.format((item.created||0)*1000))}</strong>
+        <small>${item.videos} ${t("videos").toLowerCase()} · ${formatSize(item.bytes)}</small></div>
+        <div class="system-actions"><button type="button" data-full="restore" data-name="${esc(item.name)}" ${running?"disabled":""}>${t("restoreBackup")}</button>
+        <button type="button" class="flat danger" data-full="delete" data-name="${esc(item.name)}" ${running?"disabled":""}>${t("deleteBackup")}</button></div></li>`).join("")
+        : `<li class="note">${t("fullBackupNone")}</li>`;
+      list.dataset.rendered = signature;
+    }
+  } catch {
+    /* The regular system poll reports when GridTube is unavailable. */
+  } finally {
+    delete card.dataset.fetching;
+  }
+}
+
+function bindTakeout() {
+  const files = get("takeout-files"), form = get("takeout-form");
+  const status = get("takeout-status"), error = get("takeout-error");
+  get("takeout-choose").onclick = () => files.click();
+  files.onchange = async () => {
+    if (!files.files.length) return;
+    const data = new FormData();
+    for (const file of files.files) data.append("files",file);
+    files.value = "";
+    error.textContent = "";
+    form.hidden = true;
+    status.textContent = t("takeoutReading");
+    try {
+      const preview = await api("/takeout/preview","POST",data);
+      status.textContent = "";
+      const playlistRows = preview.playlists.map(item=>`<label class="check"><input type="checkbox" name="playlist" value="${esc(item.key)}" checked>
+        ${esc(item.title)} <small>${t("takeoutCount").replace("{total}",item.total).replace("{present}",item.present)}</small></label>`).join("");
+      form.innerHTML = `<fieldset><legend>${t("takeoutChannels")}</legend>
+          ${preview.subscriptions.total ? `${checked("channels",t("takeoutAddChannels").replace("{count}",preview.subscriptions.new).replace("{total}",preview.subscriptions.total),preview.subscriptions.new>0)}
+          ${checked("auto",t("auto"),true)}<p class="note">${t("takeoutChannelsHelp")}</p>` : `<p class="note">${t("takeoutNothing")}</p>`}</fieldset>
+        <fieldset><legend>${t("playlists")}</legend>${playlistRows || `<p class="note">${t("takeoutNothing")}</p>`}
+          ${preview.playlists.length ? `<p class="note">${t("takeoutPlaylistsHelp")}</p>` : ""}</fieldset>
+        <fieldset><legend>${t("takeoutHistory")}</legend>
+          ${preview.history.total ? `<p class="note">${t("takeoutCount").replace("{total}",preview.history.total).replace("{present}",preview.history.present)}</p>
+          ${checked("history_watched",t("takeoutMarkWatched"),true)}${checked("history_download",t("takeoutDownloadHistory").replace("{count}",preview.history.total-preview.history.present),false)}
+          <p class="note">${t("takeoutHistoryHelp")}</p>` : `<p class="note">${t("takeoutNothing")}</p>`}</fieldset>
+        <p role="alert"></p><button class="accent" type="submit">${t("takeoutImport")}</button>`;
+      form.hidden = false;
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const values = new FormData(form);
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        try {
+          const result = await api("/takeout/import","POST",{token:preview.token,channels:values.has("channels"),auto:values.has("auto"),
+            playlists:values.getAll("playlist"),history_watched:values.has("history_watched"),history_download:values.has("history_download")});
+          form.hidden = true;
+          status.textContent = t("takeoutDone").replace("{channels}",result.channels).replace("{playlists}",result.playlists)
+            .replace("{queued}",result.queued).replace("{present}",result.present).replace("{watched}",result.watched);
+          await refresh();
+        } catch (failure) {
+          form.querySelector('[role="alert"]').textContent = t(failure.message);
+          submit.disabled = false;
+        }
+      };
+    } catch (failure) {
+      status.textContent = "";
+      error.textContent = t(failure.message);
+    }
+  };
+}
+
 function settingsTab(panel) {
   get("settings-downloads").hidden = panel!=="downloads";
   get("settings-interface").hidden = panel!=="interface";
@@ -1431,7 +1637,7 @@ function settingsTab(panel) {
   for (const tab of modal.querySelectorAll('[data-action="settingsTab"]')) {
     tab.setAttribute("aria-pressed",String(tab.dataset.value===panel));
   }
-  if (panel==="system") pollSystem();
+  if (panel==="system") { pollSystem(); pollFullBackups(); }
 }
 
 async function pollSystem() {
@@ -1481,6 +1687,7 @@ async function pollSystem() {
       get("restore-backup").disabled = false;
       refresh().catch(()=>{});
     }
+    if (get("full-backup-card")) pollFullBackups();
     const signature = JSON.stringify(result.events);
     if (history.dataset.rendered!==signature) {
       const date = new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"medium"});

@@ -242,6 +242,20 @@ Under **Settings → System**, export a catalog backup as `gridtube-backup.jsonl
 
 The media files stay in the archive. To move to a new host, copy the archive before restoring its catalog. Missing videos appear in **Removed** and can be restored after copying their files.
 
+Tick **Download again the videos missing from the archive** before restoring to queue every video whose file is missing as soon as the restore is applied.
+
+**Full backup with videos** saves the catalog and a copy of the whole `library/` folder in `Backups/<date and time>/` next to the archive (set `GRIDTUBE_BACKUP_DIR` to use another folder, for example a second drive mounted into the container). It can take a long time and needs as much free space as the archive; GridTube checks the space first, shows the progress and lets you cancel. Downloads continue meanwhile; videos saved after the backup starts are not part of it. A full backup listed on the same screen can be restored: GridTube copies its videos back into the archive, skipping files that are already there, validates its catalog and then restores it as above. Deleting a full backup only removes that backup folder.
+
+### Import from YouTube
+
+Under **Settings → System → Import from YouTube**, choose a [Google Takeout](https://takeout.google.com) export of your YouTube data: the `.zip`, or the `subscriptions.csv`, playlist `.csv` and watch history `.json` or `.html` files. To keep the file small, leave your own uploaded videos out of the export. GridTube shows what it found and how much is already in the archive, then lets you choose:
+
+- **Subscriptions** become channels without downloading their back catalog; with automatic downloads on, new uploads are saved as they are published.
+- Each ticked **playlist**, Watch later included, becomes a GridTube playlist. Videos already in the archive join it and the missing ones are queued.
+- The **watch history** can mark those videos as watched and, optionally, queue the missing ones. History often lists thousands of videos.
+
+Importing the same export again skips channels and playlists that already exist.
+
 **Clear app data** resets the catalog, preferences and generated files. The default confirmation is `RESET` and keeps the media in `library/`. With disk deletion selected, type `RESET MEDIA` to also erase that library. Restore and reset apply when the service restarts.
 
 ## Update or move the library

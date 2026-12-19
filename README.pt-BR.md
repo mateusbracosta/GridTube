@@ -270,7 +270,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.54
+docker save -o gridtube-image.tar gridtube:0.7.55
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
@@ -288,6 +288,20 @@ Cada imagem do GridTube inclui as dependências Python diretas fixadas nas vers�
 Em **Configurações → Sistema**, exporte `gridtube-backup.jsonl` para levar os canais, playlists, catálogo, fila, progresso e preferências. **Restaurar backup** abre a seleção do arquivo. Depois de escolhido, o GridTube valida o backup, aplica os dados ao reiniciar e verifica a integridade do banco e os registros restaurados. A tela informa **Backup restaurado e verificado** quando a conferência termina.
 
 Para migrar, copie a pasta do acervo para o novo host antes de restaurar. Vídeos com arquivos ausentes ficam em **Removidos** e podem ser restaurados depois de copiar os arquivos.
+
+Marque **Baixar de novo os vídeos que não estiverem no acervo** antes de restaurar para colocar na fila, assim que a restauração for aplicada, todos os vídeos cujo arquivo sumiu.
+
+**Backup completo com vídeos** grava o catálogo e uma cópia de toda a pasta `library/` em `Backups/<data e hora>/`, ao lado do acervo (defina `GRIDTUBE_BACKUP_DIR` para usar outra pasta, por exemplo um segundo HD montado no container). Pode levar muito tempo e precisa de tanto espaço livre quanto o acervo; o GridTube confere o espaço antes, mostra o andamento e permite cancelar. Os downloads continuam enquanto isso; vídeos salvos depois do início não entram nesse backup. Um backup completo listado na mesma tela pode ser restaurado: o GridTube copia os vídeos de volta para o acervo, pulando os arquivos que já estão lá, valida o catálogo e então restaura como descrito acima. Apagar um backup completo remove só a pasta desse backup.
+
+### Importar do YouTube
+
+Em **Configurações → Sistema → Importar do YouTube**, escolha o export do [Google Takeout](https://takeout.google.com) com os dados do YouTube: o `.zip`, ou os arquivos `inscrições.csv`, os `.csv` das playlists e o histórico em `.json` ou `.html`. Para o arquivo ficar pequeno, deixe de fora do export os vídeos enviados por você. O GridTube mostra o que encontrou e quanto já está no acervo, e você escolhe:
+
+- As **inscrições** viram canais sem baixar o catálogo antigo; com o download automático ligado, os vídeos novos são salvos conforme forem publicados.
+- Cada **playlist** marcada, inclusive Assistir mais tarde, vira uma playlist do GridTube. Os vídeos que já estão no acervo entram nela e os que faltam vão para a fila.
+- O **histórico** pode marcar esses vídeos como assistidos e, se você quiser, colocar na fila os que faltam. O histórico costuma ter milhares de vídeos.
+
+Importar o mesmo export de novo pula os canais e playlists que já existem.
 
 Em **Limpar dados do app**, digite `RESET` para apagar os dados do app e manter `library/`. Para apagar também os vídeos e os arquivos auxiliares dessa biblioteca, marque a caixa de exclusão no HD e digite `RESET MEDIA`. A restauração e a limpeza entram em vigor na reinicialização do serviço.
 

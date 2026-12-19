@@ -6,5 +6,7 @@
 !dependencies.py
 !playlist_files.py
 !catalog_backup.py
+!full_backup.py
+!youtube_takeout.py
 !static/
 !static/**

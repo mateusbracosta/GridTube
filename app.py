@@ -29,6 +29,8 @@ from werkzeug.wsgi import _RangeWrapper
 
 import collector
 import catalog_backup
+import full_backup
+import youtube_takeout
 import dependencies
 import playlist_files
 
@@ -354,9 +356,14 @@ class Archive:
         self.branding = self.data / "branding"
         self.playback = self.work / "playback"
         self.loose_playlists = {}
+        self.takeout_previews = {}
         self.playback_budget = max(1, int(os.environ.get("GRIDTUBE_PLAYBACK_CACHE_MIB", "4096"))) * 1024 ** 2
         self.playback_lock = threading.Lock()
         self.dependency_lock = threading.Lock()
+        self.backups = Path(os.environ.get("GRIDTUBE_BACKUP_DIR") or self.library.parent / "Backups").resolve()
+        self.full_job = {"state": "idle"}
+        self.full_job_lock = threading.Lock()
+        self.full_cancel = threading.Event()
         for path in (self.data, self.library, self.work, self.branding, self.playback):
             path.mkdir(parents=True, exist_ok=True)
         self.changed = threading.Event()
@@ -429,6 +436,10 @@ class Archive:
                           WHERE state='failed' AND (lower(error) LIKE '%unable to download video subtitles%'
                             OR error LIKE '%Postprocessing: Conversion failed!%')""")
         self.apply_pending_maintenance()
+        try:
+            full_backup.remove_partials(self.backups)
+        except OSError:
+            logging.exception("Could not remove an interrupted full backup")
         self.expire_badges()
         self.refresh_playlist_files()
 
@@ -647,6 +658,8 @@ class Archive:
                 raise ValueError("playlist_export_busy")
             if self.preparing_playback:
                 raise ValueError("playback_busy")
+            if self.full_job.get("state") == "running":
+                raise ValueError("full_backup_busy")
             token = operation.get("token")
             if operation["action"] == "restore" and not self.backup_candidate(token).is_file():
                 raise ValueError("backup_preview_missing")
@@ -695,6 +708,9 @@ class Archive:
                 if candidate:
                     db.execute("ATTACH DATABASE ? AS restored", (str(candidate),))
                     catalog_backup.verify_restored_catalog(db)
+                    db.execute("DETACH DATABASE restored")
+                    if operation.get("redownload_missing") is True:
+                        system_event(db, "system", "backup_missing_queued", self.requeue_missing_media(db))
                 system_event(db, "system", "backup_restored" if action == "restore" else "data_reset",
                              operation.get("token"))
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
@@ -941,8 +957,12 @@ class Archive:
         return listing
 
     def loose_playlist_states(self, db, videos):
-        states = {row["id"]: row["state"] for row in db.execute(
-            f"SELECT id,state FROM video WHERE id IN ({','.join('?' * len(videos))})", [video["id"] for video in videos])} if videos else {}
+        ids = [video["id"] for video in videos]
+        states = {}
+        for start in range(0, len(ids), 900):
+            chunk = ids[start:start + 900]
+            states.update((row["id"], row["state"]) for row in db.execute(
+                f"SELECT id,state FROM video WHERE id IN ({','.join('?' * len(chunk))})", chunk))
         names = {"ready": "ready", "queued": "queued", "running": "queued", "cancelling": "queued", "removed": "removed"}
         return {video["id"]: names.get(states.get(video["id"]), "missing") for video in videos}
 
@@ -956,48 +976,120 @@ class Archive:
                 db.execute("BEGIN IMMEDIATE")
                 channel = self.channel(db, channel_id)
                 prefs = {**self.effective(db, channel), **overrides}
-                linked = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?",
-                                    (source, playlist_id)).fetchone()
-                if linked:
-                    target = linked["playlist_id"]
-                else:
-                    target = uuid.uuid4().hex[:10]
-                    db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')",
-                               (target, label(listing["title"][:100])))
-                    db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (target, source, playlist_id))
-                # New captures join the playlist through the playlist_link trigger as soon as they are added.
-                db.execute("DELETE FROM playlist_entry WHERE source=? AND playlist_id=?", (source, playlist_id))
-                db.executemany("INSERT OR IGNORE INTO playlist_entry VALUES (?,?,?,?)",
-                               [(source, playlist_id, video["id"], index) for index, video in enumerate(listing["videos"])])
-                db.execute("""INSERT OR IGNORE INTO playlist_item SELECT ?,v.id FROM playlist_entry e
-                    JOIN video v ON v.id=e.video_id WHERE e.source=? AND e.playlist_id=?""", (target, source, playlist_id))
-                states = self.loose_playlist_states(db, listing["videos"])
-                for video in listing["videos"]:
-                    state = states[video["id"]]
-                    if state in {"ready", "queued"}:
-                        counts["present"] += 1
-                        continue
-                    if state == "removed":
-                        counts["removed"] += 1
-                        continue
-                    try:
-                        if video["kind"] in {"shorts", "streams"}:
-                            collector.require_content_allowed(video["kind"], prefs)
-                        added = self.enqueue(db, video, channel, prefs, overrides, defer_kind=video["kind"] == "videos")
-                    except ValueError:
-                        counts["blocked"] += 1
-                        continue
-                    if added:
-                        counts["queued"] += 1
-                        continue
-                    counts["queued"] += db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,
-                        progress_phase=NULL,progress_estimated=0,channel_id=?,prefs=?,capture_overrides=?
-                        WHERE id=? AND state='failed'""", (channel["id"] if channel else None, encode(prefs),
-                                                          encode(overrides), video["id"])).rowcount
+                target, linked = self.mirror_playlist(db, source, playlist_id, listing["title"], listing["videos"],
+                                                      channel, prefs, overrides, counts)
                 name = db.execute("SELECT name FROM playlist WHERE id=?", (target,)).fetchone()["name"]
             self.refresh_playlist_files([target])
         self.changed.set()
+        counts.pop("queued_ids", None)
         return {"playlist": {"id": target, "name": name}, "created": not linked, "total": len(listing["videos"]), **counts}
+
+    def mirror_playlist(self, db, source, key, title, videos, channel, prefs, overrides, counts):
+        """Link a GridTube playlist to a list of videos and queue the ones the library does not have yet."""
+        linked = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?", (source, key)).fetchone()
+        if linked:
+            target = linked["playlist_id"]
+        else:
+            target = uuid.uuid4().hex[:10]
+            db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')", (target, label(title[:100])))
+            db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (target, source, key))
+        # New captures join the playlist through the playlist_link trigger as soon as they are added.
+        db.execute("DELETE FROM playlist_entry WHERE source=? AND playlist_id=?", (source, key))
+        db.executemany("INSERT OR IGNORE INTO playlist_entry VALUES (?,?,?,?)",
+                       [(source, key, video["id"], index) for index, video in enumerate(videos)])
+        db.execute("""INSERT OR IGNORE INTO playlist_item SELECT ?,v.id FROM playlist_entry e
+            JOIN video v ON v.id=e.video_id WHERE e.source=? AND e.playlist_id=?""", (target, source, key))
+        self.queue_listed(db, videos, channel, prefs, overrides, counts)
+        return target, bool(linked)
+
+    def queue_listed(self, db, videos, channel, prefs, overrides, counts):
+        states = self.loose_playlist_states(db, videos)
+        for video in videos:
+            state = states[video["id"]]
+            if state in {"ready", "queued"}:
+                counts["present"] += 1
+                continue
+            if state == "removed":
+                counts["removed"] += 1
+                continue
+            try:
+                if video["kind"] in {"shorts", "streams"}:
+                    collector.require_content_allowed(video["kind"], prefs)
+                added = self.enqueue(db, video, channel, prefs, overrides, defer_kind=video["kind"] == "videos")
+            except ValueError:
+                counts["blocked"] += 1
+                continue
+            if added:
+                counts["queued"] += 1
+                counts.setdefault("queued_ids", []).append(video["id"])
+                continue
+            requeued = db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,
+                progress_phase=NULL,progress_estimated=0,channel_id=?,prefs=?,capture_overrides=?
+                WHERE id=? AND state='failed'""", (channel["id"] if channel else None, encode(prefs),
+                                                  encode(overrides), video["id"])).rowcount
+            counts["queued"] += requeued
+
+    def preview_takeout(self, files):
+        export = youtube_takeout.read_export(files)
+        with self.db() as db:
+            sources = {row["source"] for row in db.execute("SELECT source FROM channel WHERE source IS NOT NULL")}
+            listed = {video for playlist in export["playlists"] for video in playlist["videos"]} | set(export["history"])
+            states = self.loose_playlist_states(db, [{"id": video} for video in listed])
+        present = {video for video, state in states.items() if state in {"ready", "queued"}}
+        token = uuid.uuid4().hex
+        now = timestamp()
+        self.takeout_previews = {key: value for key, value in self.takeout_previews.items() if value[0] > now}
+        while len(self.takeout_previews) >= 5:
+            self.takeout_previews.pop(next(iter(self.takeout_previews)))
+        self.takeout_previews[token] = (now + 1800, export)
+        return {"token": token,
+                "subscriptions": {"total": len(export["subscriptions"]),
+                                  "new": sum(TAKEOUT_CHANNEL + item["id"] not in sources for item in export["subscriptions"])},
+                "playlists": [{"key": item["key"], "title": item["title"], "total": len(item["videos"]),
+                               "present": sum(video in present for video in item["videos"])} for item in export["playlists"]],
+                "history": {"total": len(export["history"]), "present": sum(video in present for video in export["history"])}}
+
+    def import_takeout(self, token, options):
+        entry = self.takeout_previews.get(token) if isinstance(token, str) else None
+        if entry is None or entry[0] <= timestamp():
+            raise ValueError("takeout_preview_missing")
+        export = entry[1]
+        chosen = set(options["playlists"])
+        counts = {"channels": 0, "playlists": 0, "watched": 0, "queued": 0, "present": 0, "removed": 0, "blocked": 0}
+        targets = []
+        with self.files_lock:
+            with self.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if options["channels"]:
+                    sources = {row["source"] for row in db.execute("SELECT source FROM channel WHERE source IS NOT NULL")}
+                    for item in export["subscriptions"]:
+                        source = TAKEOUT_CHANNEL + item["id"]
+                        if source not in sources:
+                            self.create_channel(db, label(item["title"] or item["id"]), source, {}, options["auto"])
+                            sources.add(source)
+                            counts["channels"] += 1
+                prefs = self.effective(db, None)
+                for playlist in export["playlists"]:
+                    if playlist["key"] in chosen:
+                        videos = [takeout_entry(video) for video in playlist["videos"]]
+                        target, _ = self.mirror_playlist(db, LOOSE_PLAYLIST_SOURCE + playlist["key"], playlist["key"],
+                                                         playlist["title"], videos, None, prefs, {}, counts)
+                        targets.append(target)
+                        counts["playlists"] += 1
+                history = [takeout_entry(video) for video in export["history"]]
+                if options["history_download"]:
+                    self.queue_listed(db, history, None, prefs, {}, counts)
+                if options["history_watched"]:
+                    ids = [video["id"] for video in history]
+                    for start in range(0, len(ids), 900):
+                        chunk = ids[start:start + 900]
+                        counts["watched"] += db.execute(f"""UPDATE video SET watched=1,unopened_auto=0
+                            WHERE watched=0 AND id IN ({','.join('?' * len(chunk))})""", chunk).rowcount
+            if targets:
+                self.refresh_playlist_files(targets)
+        self.takeout_previews.pop(token, None)
+        self.changed.set()
+        return counts
 
     def pin_youtube_playlist(self, channel_id, youtube_id):
         with self.files_lock:
@@ -1973,6 +2065,143 @@ class Archive:
                 WHERE video_id=? AND state='ready'""", (video_id,))
         self.changed.set()
 
+    def requeue_video(self, db, row, overrides=None):
+        """Queue a failed video, or one whose file is missing, for another capture."""
+        if row["state"] == "removed":
+            db.execute("""UPDATE track_job SET state='queued',resolved=NULL,error=NULL,retry_at=0,attempts=0
+                WHERE video_id=? AND state='ready'""", (row["id"],))
+        overrides = json.loads(row["capture_overrides"]) if overrides is None else overrides
+        prefs = {**self.effective(db, self.channel(db, row["channel_id"])), **overrides}
+        if row["kind"] in {"shorts", "streams"}:
+            collector.require_content_allowed(row["kind"], prefs)
+        db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,
+            progress_phase=NULL,progress_estimated=0,prefs=?,
+            capture_overrides=? WHERE id=?""", (encode(prefs), encode(overrides), row["id"]))
+
+    def requeue_missing_media(self, db):
+        """Queue every video whose file is missing from the archive; returns how many were queued."""
+        queued = 0
+        for row in db.execute("SELECT * FROM video WHERE state='removed' AND error='external_media_missing'").fetchall():
+            try:
+                if self.archived_picture_exists(row):
+                    continue
+                self.requeue_video(db, row)
+            except (ValueError, HTTPException):
+                continue
+            queued += 1
+        if queued:
+            self.changed.set()
+        return queued
+
+    def full_backup_status(self):
+        with self.full_job_lock:
+            job = dict(self.full_job)
+        try:
+            backups = full_backup.list_backups(self.backups)
+            free = shutil.disk_usage(self.backups).free if self.backups.is_dir() else None
+        except OSError:
+            backups, free = [], None
+        return {"location": str(self.backups), "backups": backups, "free_bytes": free, "job": job}
+
+    def begin_full_job(self, kind, **fields):
+        with self.full_job_lock:
+            if self.full_job.get("state") == "running":
+                raise ValueError("full_backup_busy")
+            if self.pending_maintenance.exists():
+                raise ValueError("maintenance_pending")
+            self.full_cancel.clear()
+            self.full_job = {"state": "running", "kind": kind, "phase": "preparing", "done": 0, "total": 0, **fields}
+
+    def update_full_job(self, **fields):
+        with self.full_job_lock:
+            self.full_job.update(fields)
+
+    def full_progress(self, amount):
+        with self.full_job_lock:
+            self.full_job["done"] += amount
+
+    def run_full_job(self, work):
+        try:
+            work()
+        except full_backup.Cancelled:
+            self.update_full_job(state="cancelled", phase=None)
+            with self.db() as db:
+                system_event(db, "system", "full_backup_cancelled")
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+            logging.exception("Full backup job failed")
+            code = str(exc) if isinstance(exc, ValueError) and re.fullmatch(r"[a-z_]+", str(exc)) else "full_backup_failed"
+            self.update_full_job(state="failed", phase=None, error=code)
+            with self.db() as db:
+                system_event(db, "system", "full_backup_failed", exc, "error")
+
+    def start_full_backup(self):
+        self.begin_full_job("backup")
+        threading.Thread(target=self.run_full_job, args=(self.create_full_backup,), daemon=True, name="full-backup").start()
+
+    def create_full_backup(self):
+        name = time.strftime("%Y-%m-%d %H-%M-%S")
+        final = self.backups / name
+        partial = self.backups / (name + full_backup.PARTIAL)
+        if final.exists() or partial.exists():
+            raise ValueError("full_backup_busy")
+        self.update_full_job(name=name)
+        try:
+            partial.mkdir(parents=True)
+            # The catalog is read first; videos saved later are not part of this backup.
+            with self.db() as db, open(partial / full_backup.CATALOG, "w", encoding="utf-8", newline="\n") as output:
+                for line in catalog_backup.export_lines(db):
+                    output.write(line)
+                videos = db.execute("SELECT count(*) FROM video WHERE state='ready'").fetchone()[0]
+            files, total = full_backup.pending_files(self.library, partial / full_backup.MEDIA)
+            full_backup.require_space(self.backups, total)
+            self.update_full_job(phase="copying", total=total)
+            (partial / full_backup.MEDIA).mkdir(exist_ok=True)
+            copied, _ = full_backup.copy_files(self.library, partial / full_backup.MEDIA, files,
+                                               self.full_progress, self.full_cancel.is_set)
+            with self.full_job_lock:
+                size = self.full_job["done"]
+            manifest = {**full_backup.FORMAT, "created": timestamp(), "videos": videos, "files": copied, "bytes": size}
+            (partial / full_backup.MANIFEST).write_text(encode(manifest), encoding="utf-8")
+            partial.rename(final)
+        finally:
+            if partial.exists():
+                shutil.rmtree(partial, ignore_errors=True)
+        with self.db() as db:
+            system_event(db, "system", "full_backup_created", name)
+        self.update_full_job(state="done", phase=None)
+
+    def start_full_restore(self, name):
+        folder = full_backup.backup_folder(self.backups, name)
+        self.begin_full_job("restore", name=name)
+        threading.Thread(target=self.run_full_job, args=(lambda: self.restore_full_backup(folder),),
+                         daemon=True, name="full-restore").start()
+
+    def restore_full_backup(self, folder):
+        """Copy the backup's videos into the archive, then validate its catalog for the usual restore."""
+        files, total = full_backup.pending_files(folder / full_backup.MEDIA, self.library)
+        full_backup.require_space(self.library, total)
+        self.update_full_job(phase="copying", total=total)
+        full_backup.copy_files(folder / full_backup.MEDIA, self.library, files, self.full_progress, self.full_cancel.is_set)
+        self.update_full_job(phase="checking")
+        with open(folder / full_backup.CATALOG, "rb") as catalog:
+            preview = self.preview_backup(catalog)
+        self.update_full_job(state="done", phase=None, preview=preview)
+
+    def cancel_full_job(self):
+        self.full_cancel.set()
+
+    def delete_full_backup(self, name):
+        folder = full_backup.backup_folder(self.backups, name)
+        with self.full_job_lock:
+            if self.full_job.get("state") == "running" and self.full_job.get("name") == name:
+                raise ValueError("full_backup_busy")
+            # Renaming first hides the backup at once; an interrupted removal is finished at startup.
+            doomed = folder.with_name(folder.name + full_backup.PARTIAL)
+            folder.rename(doomed)
+        shutil.rmtree(doomed, ignore_errors=True)
+        with self.db() as db:
+            system_event(db, "system", "full_backup_deleted", name)
+
     def keep_previous_copy(self, db, row):
         """Return a video whose new capture did not finish to the copy it already had."""
         if not row["folder"] or not json.loads(row["metadata"] or "{}").get("redownloading"):
@@ -2633,7 +2862,62 @@ def create_app(data=None, root=None, workers=True):
     @app.post("/api/system/backup/restore")
     def restore_backup():
         data = local_change()
-        return prepare_system_change({"action": "restore", "token": data.get("token")})
+        redownload = data.get("redownload_missing", False)
+        if type(redownload) is not bool:
+            raise ValueError("backup_invalid")
+        return prepare_system_change({"action": "restore", "token": data.get("token"), "redownload_missing": redownload})
+
+    @app.get("/api/system/full-backups")
+    def full_backups():
+        return jsonify(archive.full_backup_status())
+
+    @app.post("/api/system/full-backups")
+    def create_full_backup():
+        local_change()
+        archive.start_full_backup()
+        return jsonify(ok=True), 202
+
+    @app.post("/api/system/full-backups/cancel")
+    def cancel_full_backup():
+        local_change()
+        archive.cancel_full_job()
+        return jsonify(ok=True)
+
+    @app.post("/api/system/full-backups/<name>/restore")
+    def restore_full_backup(name):
+        local_change()
+        archive.start_full_restore(name)
+        return jsonify(ok=True), 202
+
+    @app.post("/api/takeout/preview")
+    def preview_takeout():
+        check_origin()
+        request.max_content_length = 1024 ** 3
+        uploads = request.files.getlist("files")
+        if not uploads or len(uploads) > 500:
+            raise ValueError("takeout_empty")
+        return jsonify(archive.preview_takeout((upload.filename or "", upload.stream) for upload in uploads))
+
+    @app.post("/api/takeout/import")
+    def import_takeout():
+        data = local_change()
+        options = {key: data.get(key, False) for key in ("channels", "auto", "history_watched", "history_download")}
+        playlists = data.get("playlists", [])
+        if (any(type(value) is not bool for value in options.values()) or not isinstance(playlists, list)
+                or len(playlists) > 2000 or not all(isinstance(key, str) for key in playlists)):
+            raise ValueError("takeout_invalid")
+        result = archive.import_takeout(data.get("token"), {**options, "playlists": playlists})
+        queued = result.pop("queued_ids", [])
+        if workers:
+            for video_id in queued:
+                archive.titles.submit(archive.lookup_download_title, video_id)
+        return jsonify(result)
+
+    @app.delete("/api/system/full-backups/<name>")
+    def delete_full_backup(name):
+        local_change()
+        archive.delete_full_backup(name)
+        return jsonify(ok=True)
 
     @app.get("/api/system/backup/status/<token>")
     def backup_restore_status(token):
@@ -3258,19 +3542,9 @@ def create_app(data=None, root=None, workers=True):
                 (state='failed' OR (state='removed' AND error='external_media_missing'))""", (video_id,)).fetchone()
             if not row:
                 abort(404)
-            if row["state"] == "removed":
-                if archive.archived_picture_exists(row):
-                    raise ValueError("external_media_returned")
-                db.execute("""UPDATE track_job SET state='queued',resolved=NULL,error=NULL,retry_at=0,attempts=0
-                    WHERE video_id=? AND state='ready'""", (video_id,))
-            overrides = (capture_preferences(data["overrides"]) if "overrides" in data
-                         else json.loads(row["capture_overrides"]))
-            prefs = {**archive.effective(db, archive.channel(db, row["channel_id"])), **overrides}
-            if row["kind"] in {"shorts", "streams"}:
-                collector.require_content_allowed(row["kind"], prefs)
-            db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,
-                progress_phase=NULL,progress_estimated=0,prefs=?,
-                capture_overrides=? WHERE id=?""", (encode(prefs), encode(overrides), video_id))
+            if row["state"] == "removed" and archive.archived_picture_exists(row):
+                raise ValueError("external_media_returned")
+            archive.requeue_video(db, row, capture_preferences(data["overrides"]) if "overrides" in data else None)
         archive.changed.set()
         if workers and row["title"] in {row["url"], row["id"]}:
             archive.titles.submit(archive.lookup_download_title, video_id)
@@ -3433,6 +3707,12 @@ CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'se
 
 # Standalone YouTube playlists are linked under this source, apart from any channel.
 LOOSE_PLAYLIST_SOURCE = "https://www.youtube.com/playlist?list="
+TAKEOUT_CHANNEL = "https://www.youtube.com/channel/"
+
+
+def takeout_entry(video_id):
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    return {"id": video_id, "url": url, "title": url, "kind": "videos"}
 SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{8,40}")
 HISTORY_PAGE = 40
 

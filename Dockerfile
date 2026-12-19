@@ -11,7 +11,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --upgrade pip==26.3.1 \
     && python -m pip install --no-cache-dir -r requirements.txt
-COPY app.py collector.py dependencies.py playlist_files.py catalog_backup.py ./
+COPY app.py collector.py dependencies.py playlist_files.py catalog_backup.py full_backup.py youtube_takeout.py ./
 COPY static/ static/
 EXPOSE 8080
 CMD ["python", "app.py"]
