@@ -1811,6 +1811,51 @@ class Archive:
         self.changed.set()
         return True
 
+    def queue_paused(self):
+        return (self.data / QUEUE_PAUSED).exists()
+
+    def pause_queue(self, paused):
+        """Stop or resume the download queue; the choice survives a restart."""
+        marker = self.data / QUEUE_PAUSED
+        if paused:
+            marker.touch()
+            # The video being downloaded goes back to the queue instead of finishing.
+            self.capture_cancelled.set()
+        else:
+            marker.unlink(missing_ok=True)
+        with self.db() as db:
+            system_event(db, "downloads", "queue_paused" if paused else "queue_resumed")
+        self.changed.set()
+
+    def cancel_queue(self):
+        """Cancel every download in the queue, including failed ones and those waiting for a resolution."""
+        with self.db() as db:
+            ids = [row["id"] for row in db.execute(
+                "SELECT id FROM video WHERE state IN ('queued','running','failed') ORDER BY created,rowid")]
+        cancelled = failed = 0
+        for video_id in ids:
+            try:
+                self.cancel_download(video_id)
+                cancelled += 1
+            except (ValueError, HTTPException):
+                failed += 1
+        return {"cancelled": cancelled, "failed": failed}
+
+    def retry_failed(self):
+        """Queue every failed download again, except those waiting for a resolution choice."""
+        retried = skipped = 0
+        with self.files_lock, self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for row in db.execute("""SELECT * FROM video WHERE state='failed'
+                    AND coalesce(error,'')<>'resolution_choice' ORDER BY created,rowid""").fetchall():
+                try:
+                    self.requeue_video(db, row)
+                    retried += 1
+                except (ValueError, HTTPException):
+                    skipped += 1
+        self.changed.set()
+        return {"retried": retried, "skipped": skipped}
+
     def await_resolution_choice(self, db, row, offered):
         metadata = json.loads(row["metadata"] or "{}")
         metadata["offered_resolutions"] = offered
@@ -1869,6 +1914,9 @@ class Archive:
     def download_loop(self):
         while True:
             self.changed.clear()
+            if self.queue_paused():
+                self.changed.wait(2)
+                continue
             with self.db() as db:
                 self.requeue_rate_limited_track(db)
                 track = db.execute("""UPDATE track_job SET state='running' WHERE rowid=(
@@ -1927,6 +1975,11 @@ class Archive:
                     return
                 if row["state"] == "cancelling":
                     self.finish_cancellation(db, row)
+                elif (self.capture_cancelled.is_set() and row["state"] == "running"
+                      and not row["pending_folder"] and self.queue_paused()):
+                    # Pausing the queue stops the current download; it starts again when the queue resumes.
+                    db.execute("""UPDATE video SET state='queued',percent=0,progress_phase=NULL,progress_estimated=0
+                        WHERE id=?""", (row["id"],))
                 elif isinstance(exc, collector.ResolutionChoiceNeeded) and self.apply_resolution_fallback(db, row, exc.offered):
                     pass
                 elif isinstance(exc, collector.ResolutionChoiceNeeded) and not self.keep_previous_copy(db, row):
@@ -3431,6 +3484,24 @@ def create_app(data=None, root=None, workers=True):
             raise ValueError("invalid_resolution_choice")
         return jsonify(archive.download_loose_playlist(playlist_id, data.get("channel"), overrides, fallback))
 
+    @app.post("/api/queue/pause")
+    def pause_queue():
+        paused = local_change().get("paused")
+        if type(paused) is not bool:
+            raise ValueError("invalid_preferences")
+        archive.pause_queue(paused)
+        return jsonify(paused=paused)
+
+    @app.post("/api/queue/cancel")
+    def cancel_queue():
+        local_change()
+        return jsonify(archive.cancel_queue())
+
+    @app.post("/api/queue/retry")
+    def retry_queue():
+        local_change()
+        return jsonify(archive.retry_failed())
+
     @app.delete("/api/downloads/<video_id>")
     def cancel_download(video_id):
         local_change()
@@ -3531,7 +3602,12 @@ def create_app(data=None, root=None, workers=True):
             rows = db.execute(f"SELECT * FROM video WHERE {where} ORDER BY {order} LIMIT 60 OFFSET ?",
                               (*params, 60 * (page - 1)))
             profiles = {}
-            return jsonify(total=total, videos=[library_video(row, db, profiles, summary, badge_days) for row in rows])
+            videos = [library_video(row, db, profiles, summary, badge_days) for row in rows]
+            if state == "jobs":
+                failed = db.execute("""SELECT count(*) FROM video WHERE state='failed'
+                    AND coalesce(error,'')<>'resolution_choice'""").fetchone()[0]
+                return jsonify(total=total, videos=videos, queue={"paused": archive.queue_paused(), "failed": failed})
+            return jsonify(total=total, videos=videos)
 
     @app.delete("/api/videos/<video_id>")
     def remove_video(video_id):
@@ -3818,6 +3894,7 @@ CONTENT_SECURITY_POLICY = ("default-src 'self'; script-src 'self'; style-src 'se
 
 # Standalone YouTube playlists are linked under this source, apart from any channel.
 LOOSE_PLAYLIST_SOURCE = "https://www.youtube.com/playlist?list="
+QUEUE_PAUSED = "queue-paused"
 TAKEOUT_CHANNEL = "https://www.youtube.com/channel/"
 
 

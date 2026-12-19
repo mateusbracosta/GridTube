@@ -270,7 +270,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.57
+docker save -o gridtube-image.tar gridtube:0.7.58
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
@@ -302,6 +302,10 @@ Em **Configurações → Sistema → Importar do YouTube**, escolha o export do 
 - O **histórico** pode marcar esses vídeos como assistidos e, se você quiser, colocar na fila os que faltam. O histórico costuma ter milhares de vídeos.
 
 Importar o mesmo export de novo pula os canais e playlists que já existem.
+
+### Controlar a fila de downloads inteira
+
+A página **Downloads** tem botões que agem sobre toda a fila de uma vez. **Pausar fila** para os downloads: o vídeo em andamento volta para a fila, e nada começa até **Retomar fila**. A pausa continua depois de reiniciar. **Tentar de novo os que falharam** põe de volta na fila todos os downloads que falharam; vídeos que aguardam resolução continuam esperando sua escolha (use **Escolher para todos**). **Cancelar tudo** tira todos os downloads da fila, inclusive os que falharam; vídeos que já estão na biblioteca continuam lá.
 
 ### Canais de vídeos avulsos e a barra lateral
 

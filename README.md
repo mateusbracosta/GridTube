@@ -264,6 +264,10 @@ When a playlist is checked in **Download link**, GridTube lists which of the mis
 
 **Clear app data** resets the catalog, preferences and generated files. The default confirmation is `RESET` and keeps the media in `library/`. With disk deletion selected, type `RESET MEDIA` to also erase that library. Restore and reset apply when the service restarts.
 
+### Manage the whole download queue
+
+The **Downloads** page has buttons that act on the whole queue at once. **Pause queue** stops downloading: the video in progress goes back to the queue, and nothing starts until **Resume queue**. The pause is kept after a restart. **Retry failed** queues every failed download again; videos waiting for a resolution keep waiting for your choice (use **Choose for all**). **Cancel all** removes every download from the queue, including failed ones; videos already in the library stay there.
+
 ## Update or move the library
 
 Under **Settings → System**, choose **Update yt-dlp** to check the stable PyPI release. GridTube keeps the active version until the new version has passed an import check and the app restarts. Choose **Restart and apply** in Docker when a version is ready. A restart interrupts playback and resumes queued work. The activity log shows recent update results and errors. The installed update is stored in the `data/` volume and survives container recreation.

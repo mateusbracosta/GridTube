@@ -574,6 +574,16 @@ const translations = {
   resolutionAsk: ["Deixar na fila para eu escolher em cada vídeo","Leave them in the queue so I choose for each video"],
   resolution_fallback: ["Resolução ajustada automaticamente","Resolution adjusted automatically"],
   source_channel_unknown: ["Não foi possível identificar o canal deste vídeo.","Could not identify this video's channel."],
+  pauseQueue: ["Pausar fila", "Pause queue"],
+  resumeQueue: ["Retomar fila", "Resume queue"],
+  queuePausedNote: ["Fila pausada", "Queue paused"],
+  retryFailed: ["Tentar de novo os {count} que falharam", "Retry {count} failed"],
+  cancelQueue: ["Cancelar tudo", "Cancel all"],
+  cancelQueueConfirm: ["Cancelar todos os downloads da fila, inclusive os que falharam e os que aguardam resolução? Vídeos que já estão na biblioteca continuam lá.", "Cancel every download in the queue, including failed ones and those waiting for a resolution? Videos already in the library stay there."],
+  queue_paused: ["Fila pausada. O download em andamento volta para a fila.", "Queue paused. The current download goes back to the queue."],
+  queue_resumed: ["Fila retomada.", "Queue resumed."],
+  retriedCount: ["{count} de volta na fila", "{count} back in the queue"],
+  cancelledCount: ["{count} cancelados", "{count} cancelled"]
 };
 
 const paths = {
@@ -956,12 +966,13 @@ async function loadLibrary() {
     const now=new Date();query.set("today",`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,"0")}${String(now.getDate()).padStart(2,"0")}`);
   }
   try {
-    const {videos,total} = await api(`/videos?${query}`);
+    const {videos,total,queue} = await api(`/videos?${query}`);
     if (id!==lastRequest) return;
+    queueState = queue || null;
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
     const openPlaylist = channelPlaylist ? await channelPlaylistInfo(sourceChannel) : null;
     if (id!==lastRequest) return;
-    const signature = JSON.stringify([scope,search,page,contentKind,channelPlaylist,openPlaylist,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortOrder,videos,total,state.channels,state.playlists]);
+    const signature = JSON.stringify([scope,search,page,contentKind,channelPlaylist,openPlaylist,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortOrder,videos,total,queueState,state.channels,state.playlists]);
     if (prior===signature) return;
     prior=signature; displayed=videos;
     const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${channelPlaylist}\n${hideShorts}\n${hideLives}\n${channelTag}\n${playlistTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
@@ -976,7 +987,7 @@ async function loadLibrary() {
       <div class="hero-content">${hero?newBadge(hero):""}<h1>${esc(hero?.title||t("title"))}</h1><p>${esc(hero?.source_channel||t(hero?"recent":"intro"))}</p>
       ${hero?btn("watch",t("play"),"play","accent",hero.id):btn("addChannel",t("addChannel"),"plus","accent")}
       </div></section><div class="section-head"><h2>${t("recent")}</h2></div>` :
-      channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${playlist?
+      channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${scope==="downloads"?queueTools():""}${playlist?
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
         ${playlist.youtube&&!playlist.youtube.channel&&!playlist.youtube.id.startsWith("takeout-")&&playlist.youtube.id!=="WL"?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
@@ -987,6 +998,7 @@ async function loadLibrary() {
       ${playlist.tags?.length?`<div class="channel-tags">${playlist.tags.map(tag=>`<span>${esc(tag)}</span>`).join("")}</div>`:""}
       ${playlist.description?`<details class="channel-description"><summary>${esc(playlist.description.split("\n")[0])}</summary><p>${esc(playlist.description)}</p></details>`:""}</div>`:"";
     const isQueue = scope==="downloads", isRemoved = scope==="removed";
+    if (isQueue) get("library").dataset.queuePaused = queueState?.paused ? "1" : "";
     const banner = videos.some(awaitingResolution)
       ? `<div class="resolution-banner"><span>${t("awaitingBanner")}</span>${btn("chooseForAll",t("chooseForAll"),"settings","")}</div>` : "";
     const results = videos.length
@@ -1033,6 +1045,16 @@ function contentTabs(sourceChannel) {
   const kinds=[...scope==="watched"?["history"]:[],...visibleKinds(),...sourceChannel?["playlists"]:[]];
   return `<nav class="content-tabs" aria-label="${t("contentTabs")}">${kinds.map(kind=>
     `<button type="button" data-action="contentKind" data-value="${kind}" aria-pressed="${contentKind===kind}">${t(kind==="playlists"?"youtubePlaylists":kind)}</button>`).join("")}</nav>`;
+}
+let queueState = null;
+function queueTools() {
+  const queue = queueState || {}, busy = displayed.length > 0;
+  if (!busy && !queue.paused) return "";
+  return `<div class="queue-tools">
+    ${queue.paused ? `<span class="queue-paused">${icon("pause")} ${t("queuePausedNote")}</span>${btn("resumeQueue",t("resumeQueue"),"play","accent")}`
+      : btn("pauseQueue",t("pauseQueue"),"pause","")}
+    ${queue.failed ? btn("retryQueue",fill("retryFailed",{count:queue.failed}),"refresh","") : ""}
+    ${busy ? btn("cancelQueue",t("cancelQueue"),"close","flat danger") : ""}</div>`;
 }
 function fill(key, values) { return t(key).replace(/\{(\w+)\}/g,(_,name)=>values[name]??""); }
 function playlistCount(item) {
@@ -3326,6 +3348,22 @@ async function act(action,value) {
       await refresh();break;
     }
     case "redownload": await api(`/videos/${value}/redownload`,"POST",{});flash(t("redownloadQueued"));showLibrary("");break;
+    case "pauseQueue": case "resumeQueue": {
+      await api("/queue/pause","POST",{paused:action==="pauseQueue"});
+      flash(t(action==="pauseQueue"?"queue_paused":"queue_resumed"));
+      await refresh();break;
+    }
+    case "retryQueue": {
+      const {retried} = await api("/queue/retry","POST",{});
+      flash(fill("retriedCount",{count:retried}));
+      await refresh();break;
+    }
+    case "cancelQueue": {
+      if (!confirm(t("cancelQueueConfirm"))) break;
+      const {cancelled,failed} = await api("/queue/cancel","POST",{});
+      flash([fill("cancelledCount",{count:cancelled}),failed?t("cancel_cleanup_failed"):""].filter(Boolean).join(" · "));
+      await refresh();break;
+    }
     case "cancelDownload": {
       const button = document.querySelector(`[data-action="cancelDownload"][data-value="${CSS.escape(value)}"]`);
       if (button) button.disabled = true;
