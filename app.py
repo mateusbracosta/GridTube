@@ -358,6 +358,7 @@ class Archive:
         self.playback = self.work / "playback"
         self.loose_playlists = {}
         self.takeout_previews = {}
+        self.takeout_lock = threading.Lock()
         self.playback_budget = max(1, int(os.environ.get("GRIDTUBE_PLAYBACK_CACHE_MIB", "4096"))) * 1024 ** 2
         self.playback_lock = threading.Lock()
         self.dependency_lock = threading.Lock()
@@ -1045,10 +1046,11 @@ class Archive:
         present = {video for video, state in states.items() if state in {"ready", "queued"}}
         token = uuid.uuid4().hex
         now = timestamp()
-        self.takeout_previews = {key: value for key, value in self.takeout_previews.items() if value[0] > now}
-        while len(self.takeout_previews) >= 5:
-            self.takeout_previews.pop(next(iter(self.takeout_previews)))
-        self.takeout_previews[token] = (now + 1800, export)
+        with self.takeout_lock:
+            self.takeout_previews = {key: value for key, value in self.takeout_previews.items() if value[0] > now}
+            while len(self.takeout_previews) >= 5:
+                self.takeout_previews.pop(next(iter(self.takeout_previews)))
+            self.takeout_previews[token] = (now + 1800, export)
         return {"token": token,
                 "subscriptions": {"total": len(export["subscriptions"]),
                                   "new": sum(TAKEOUT_CHANNEL + item["id"] not in sources for item in export["subscriptions"])},
@@ -1057,10 +1059,19 @@ class Archive:
                 "history": {"total": len(export["history"]), "present": sum(video in present for video in export["history"])}}
 
     def import_takeout(self, token, options):
-        entry = self.takeout_previews.get(token) if isinstance(token, str) else None
+        # Taking the preview out first keeps a double click from importing the same export twice.
+        with self.takeout_lock:
+            entry = self.takeout_previews.pop(token, None) if isinstance(token, str) else None
         if entry is None or entry[0] <= timestamp():
             raise ValueError("takeout_preview_missing")
-        export = entry[1]
+        try:
+            return self.apply_takeout(entry[1], options)
+        except BaseException:
+            with self.takeout_lock:
+                self.takeout_previews.setdefault(token, entry)
+            raise
+
+    def apply_takeout(self, export, options):
         chosen = set(options["playlists"])
         counts = {"channels": 0, "playlists": 0, "watched": 0, "queued": 0, "present": 0, "removed": 0, "blocked": 0}
         targets = []
@@ -1094,7 +1105,6 @@ class Archive:
                             WHERE watched=0 AND id IN ({','.join('?' * len(chunk))})""", chunk).rowcount
             if targets:
                 self.refresh_playlist_files(targets)
-        self.takeout_previews.pop(token, None)
         self.changed.set()
         return counts
 
@@ -1912,6 +1922,9 @@ class Archive:
         with self.files_lock:
             with self.db() as db:
                 row = db.execute("SELECT * FROM video WHERE id=?", (item["id"],)).fetchone()
+                if row is None:
+                    # The video was deleted while it was downloading.
+                    return
                 if row["state"] == "cancelling":
                     self.finish_cancellation(db, row)
                 elif isinstance(exc, collector.ResolutionChoiceNeeded) and self.apply_resolution_fallback(db, row, exc.offered):
@@ -2178,12 +2191,16 @@ class Archive:
             self.update_full_job(state="cancelled", phase=None)
             with self.db() as db:
                 system_event(db, "system", "full_backup_cancelled")
-        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        except Exception as exc:
+            # Any failure must end the job: a job left running would block backups and restores until a restart.
             logging.exception("Full backup job failed")
             code = str(exc) if isinstance(exc, ValueError) and re.fullmatch(r"[a-z_]+", str(exc)) else "full_backup_failed"
             self.update_full_job(state="failed", phase=None, error=code)
-            with self.db() as db:
-                system_event(db, "system", "full_backup_failed", exc, "error")
+            try:
+                with self.db() as db:
+                    system_event(db, "system", "full_backup_failed", exc, "error")
+            except sqlite3.Error:
+                logging.exception("Could not record the failed full backup")
 
     def start_full_backup(self):
         self.begin_full_job("backup")

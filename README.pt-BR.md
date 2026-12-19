@@ -51,7 +51,7 @@ Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet
 
 <img src="docs/screenshots/light/settings-interface.png" alt="Configurações de interface (modo claro)" width="900">
 
-<img src="docs/screenshots/light/settings-system.png" alt="Configurações do sistema (modo claro)" width="900">
+<img src="docs/screenshots/light/settings-system.png" alt="Configurações do sistema: backups (modo claro)" width="440"> <img src="docs/screenshots/light/settings-system-more.png" alt="Configurações do sistema: backups, importação do Takeout, conferência do acervo e yt-dlp (modo claro)" width="440">
 
 <img src="docs/screenshots/light/language-menu.png" alt="Menu de idioma da interface (modo claro)" width="420">
 
@@ -98,7 +98,7 @@ Biblioteca de vídeos auto-hospedada para adquirir conteúdo quando há internet
 
 <img src="docs/screenshots/dark/settings-interface.png" alt="Configurações de interface (modo escuro)" width="900">
 
-<img src="docs/screenshots/dark/settings-system.png" alt="Configurações do sistema (modo escuro)" width="900">
+<img src="docs/screenshots/dark/settings-system.png" alt="Configurações do sistema: backups (modo escuro)" width="440"> <img src="docs/screenshots/dark/settings-system-more.png" alt="Configurações do sistema: backups, importação do Takeout, conferência do acervo e yt-dlp (modo escuro)" width="440">
 
 <img src="docs/screenshots/dark/language-menu.png" alt="Menu de idioma da interface (modo escuro)" width="420">
 
@@ -270,7 +270,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.56
+docker save -o gridtube-image.tar gridtube:0.7.57
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~

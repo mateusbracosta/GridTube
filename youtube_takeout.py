@@ -5,6 +5,7 @@ import io
 import json
 import re
 import zipfile
+import zlib
 from pathlib import PurePosixPath
 from urllib.parse import parse_qs, urlsplit
 
@@ -102,7 +103,7 @@ class Export:
         for title, videos in self.playlist_files:
             key = self.playlist_titles.get(title)
             if not key or not PLAYLIST_ID.fullmatch(key):
-                key = "takeout-" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:16]
+                key = "takeout-" + hashlib.sha1(title.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
             playlists.append({"key": key, "title": title[:100], "videos": videos[:VIDEO_LIMIT]})
         return {"subscriptions": [{"id": key, "title": title[:100]} for key, title in self.subscriptions.items()],
                 "playlists": playlists, "history": list(dict.fromkeys(self.history))[:VIDEO_LIMIT]}
@@ -124,7 +125,7 @@ def read_export(files):
                             continue
                         with archive.open(member) as content:
                             export.add(member.filename, content.read(FILE_LIMIT + 1))
-            except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as exc:
+            except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:
                 raise ValueError("takeout_invalid") from exc
         else:
             export.add(name, stream.read(FILE_LIMIT + 1))

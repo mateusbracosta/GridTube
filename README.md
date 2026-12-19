@@ -57,7 +57,7 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 
 <img src="docs/screenshots/light/settings-interface.png" alt="Interface settings (light mode)" width="900">
 
-<img src="docs/screenshots/light/settings-system.png" alt="System settings (light mode)" width="900">
+<img src="docs/screenshots/light/settings-system.png" alt="System settings: backups (light mode)" width="440"> <img src="docs/screenshots/light/settings-system-more.png" alt="System settings: backups, Takeout import, archive check and yt-dlp (light mode)" width="440">
 
 <img src="docs/screenshots/light/language-menu.png" alt="Interface language menu (light mode)" width="420">
 
@@ -104,7 +104,7 @@ GridTube is a self-hosted video library for preserving YouTube videos and watchi
 
 <img src="docs/screenshots/dark/settings-interface.png" alt="Interface settings (dark mode)" width="900">
 
-<img src="docs/screenshots/dark/settings-system.png" alt="System settings (dark mode)" width="900">
+<img src="docs/screenshots/dark/settings-system.png" alt="System settings: backups (dark mode)" width="440"> <img src="docs/screenshots/dark/settings-system-more.png" alt="System settings: backups, Takeout import, archive check and yt-dlp (dark mode)" width="440">
 
 <img src="docs/screenshots/dark/language-menu.png" alt="Interface language menu (dark mode)" width="420">
 

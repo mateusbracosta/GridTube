@@ -1,5 +1,5 @@
-FROM node:26.14.0-trixie-slim AS javascript
-FROM python:3.14.10-slim-trixie
+FROM node:26.15.1-trixie-slim AS javascript
+FROM python:3.14.11-slim-trixie
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # Keep the library in the mounted volumes even when the image runs without Compose.
 ENV DATA_DIR=/data ARCHIVE_DIR=/archive

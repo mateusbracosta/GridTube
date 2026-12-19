@@ -108,6 +108,15 @@ class FullBackupTests(Library):
         self.assertEqual((self.archive.full_job["state"], self.archive.full_job["error"]), ("failed", "full_backup_no_space"))
         self.assertEqual(list(self.archive.backups.iterdir()), [])
 
+    def test_an_unexpected_error_still_ends_the_job(self):
+        self.archive.begin_full_job("backup")
+        self.archive.run_full_job(lambda: (_ for _ in ()).throw(RuntimeError("disk vanished")))
+        self.assertEqual((self.archive.full_job["state"], self.archive.full_job["error"]), ("failed", "full_backup_failed"))
+        self.archive.begin_full_job("backup")
+
+    def test_a_video_deleted_while_downloading_is_ignored(self):
+        self.archive.capture_failed({"id": "zzzzzzzzzzz"}, RuntimeError("gone"))
+
     def test_names_are_checked_and_backups_can_be_deleted(self):
         item = self.backup()
         for name in ("../data", "2026-01-01 00-00-00", "x"):
@@ -195,6 +204,26 @@ class TakeoutTests(Library):
         export = youtube_takeout.read_export([("watch-history.html", io.BytesIO(history.encode())),
                                               ("search-history.html", io.BytesIO(b'href="https://www.youtube.com/watch?v=zzzzzzzzzzz"'))])
         self.assertEqual(export["history"], [VIDEO])
+
+    def test_a_damaged_member_is_refused(self):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("subscriptions.csv", "".join(f"UC{index:022d},url,Channel {index * 7919}\n" for index in range(3000)))
+        damaged = bytearray(data.getvalue())
+        for index in range(60, len(damaged) // 2):
+            damaged[index] ^= 0x5A
+        response = self.client.post("/api/takeout/preview", data={"files": (io.BytesIO(bytes(damaged)), "takeout.zip")})
+        self.assertEqual((response.status_code, response.json["error"]), (400, "takeout_invalid"))
+
+    def test_a_failed_import_keeps_the_preview_and_a_finished_one_cannot_repeat(self):
+        preview = self.preview()
+        with patch.object(self.archive, "apply_takeout", side_effect=ValueError("takeout_invalid")):
+            failed = self.client.post("/api/takeout/import", json={"token": preview["token"], "channels": True})
+        self.assertEqual(failed.json["error"], "takeout_invalid")
+        done = self.client.post("/api/takeout/import", json={"token": preview["token"], "channels": True})
+        self.assertEqual(done.json["channels"], 1)
+        repeated = self.client.post("/api/takeout/import", json={"token": preview["token"], "channels": True})
+        self.assertEqual(repeated.json["error"], "takeout_preview_missing")
 
     def test_invalid_uploads_are_refused(self):
         for name, data, error in (("takeout.zip", b"not a zip", "takeout_invalid"),
