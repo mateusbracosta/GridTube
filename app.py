@@ -82,12 +82,14 @@ def localized_profile(profile, locale):
 
 DEFAULTS = {"download_mode": "compact", "quality": "720", "shorts": "include", "audio": "original",
             "subtitles": "both", "auto_subtitles": True, "lives": "include",
-            "max_duration": 0, "auto_delete_days": 0, "new_badge_days": 0}
+            "max_duration": 0, "auto_delete_days": 0, "new_badge_days": 0, "quality_fallback": "ask"}
 NUMERIC_PREFS = {"max_duration", "auto_delete_days", "new_badge_days"}
 CHOICES = {"download_mode": {"compact", "original"},
            "quality": {"144", "240", "360", "480", "720", "1080", "1440", "2160", "4320", "best"},
            "lives": {"include", "exclude", "only"},
-           "shorts": {"include", "exclude", "only"}}
+           "shorts": {"include", "exclude", "only"},
+           # What a download does when the video lacks the chosen resolution.
+           "quality_fallback": {"ask", "below", "above"}}
 # Audio and subtitle preferences take any language tag the source can offer, plus these special values.
 LANGUAGE_PREFS = {"audio": {"original"}, "subtitles": {"none", "both"}}
 COLLECTION_ICONS = {"folder", "list", "book", "film", "music", "gamepad", "star", "compass", "tools"}
@@ -239,7 +241,7 @@ def preferences(data, partial=False):
             raise ValueError("invalid_preferences")
         if partial and value is None:
             continue
-        if partial and key in {"auto_delete_days", "new_badge_days"}:
+        if partial and key in {"auto_delete_days", "new_badge_days", "quality_fallback"}:
             raise ValueError("invalid_preferences")
         if key in NUMERIC_PREFS:
             valid = type(value) is int and 0 <= value <= 1000000
@@ -982,7 +984,7 @@ class Archive:
                 prefs = {**self.effective(db, channel), **overrides}
                 target, linked = self.mirror_playlist(db, source, playlist_id, listing["title"], listing["videos"],
                                                       channel, prefs, overrides, counts)
-                if fallback in {"below", "above"}:
+                if fallback in {"ask", "below", "above"}:
                     self.set_resolution_fallback(db, counts.get("queued_ids", []), fallback)
                 name = db.execute("SELECT name FROM playlist WHERE id=?", (target,)).fetchone()["name"]
             self.refresh_playlist_files([target])
@@ -1705,7 +1707,10 @@ class Archive:
             with self.db() as db:
                 current = db.execute("SELECT * FROM video WHERE id=?", (video_id,)).fetchone()
                 prefs = self.effective(db, self.channel(db, current["channel_id"]))
-                meta = {**collector.video_metadata(info), "kind": kind, "duration": info.get("duration")}
+                # Keep what GridTube stored before the download (the resolution rule chosen for a playlist,
+                # and the previous copy of a video downloaded again); YouTube's details are added on top.
+                meta = {**json.loads(current["metadata"] or "{}"), **collector.video_metadata(info),
+                        "kind": kind, "duration": info.get("duration")}
                 db.execute("UPDATE video SET kind=?,metadata=?,title=? WHERE id=? AND state IN ('queued','running','failed')",
                            (kind, encode(meta), meta["title"], video_id))
             collector.require_capture_allowed(kind, prefs, info.get("duration"), require_duration=True)
@@ -1786,7 +1791,10 @@ class Archive:
             cached = self.resolution_cache.get(video_id)
             offered = cached[1] if cached and cached[0] > now else None
             requested = str(prefs.get("quality"))
-            if offered and requested.isdigit() and int(requested) not in offered:
+            if choice == "ask":
+                # Asking was chosen for this playlist, even if the global preference picks one.
+                metadata["quality_fallback"] = choice
+            elif offered and requested.isdigit() and int(requested) not in offered:
                 prefs["quality"] = overrides["quality"] = picked_resolution(choice, requested, offered)
             elif not offered:
                 metadata["quality_fallback"] = choice
@@ -1795,7 +1803,8 @@ class Archive:
 
     def apply_resolution_fallback(self, db, row, offered):
         metadata = json.loads(row["metadata"] or "{}")
-        choice = metadata.pop("quality_fallback", None)
+        # A rule chosen for this download wins; otherwise the global preference decides.
+        choice = metadata.pop("quality_fallback", None) or self.defaults(db).get("quality_fallback")
         if choice not in {"below", "above"}:
             return False
         prefs, overrides = json.loads(row["prefs"]), json.loads(row["capture_overrides"])

@@ -158,6 +158,23 @@ class LibraryRepairTests(unittest.TestCase):
         self.assertEqual((row["state"], row["folder"], meta["media_incomplete"]), ("ready", self.folder, "download"))
         self.assertNotIn("redownloading", meta)
 
+    def test_a_new_copy_that_fails_after_reading_youtube_keeps_the_current_one(self):
+        self.client.post("/api/system/library/check", json={})
+        self.client.post(f"/api/videos/{self.video_id}/redownload", json={})
+        with self.archive.db() as db:
+            item = db.execute("UPDATE video SET state='running' WHERE id=? RETURNING *", (self.video_id,)).fetchone()
+
+        def download(url, prefs, work, bundle, progress, *, on_title, cancel=None, kind="videos", check_policy=None):
+            check_policy("videos", {"id": self.video_id, "title": "New title", "duration": 60})
+            raise RuntimeError("network")
+        with patch.object(collector, "download", side_effect=download), self.assertRaises(RuntimeError) as caught:
+            self.archive.capture(dict(item))
+        with self.assertLogs(level="WARNING"):
+            self.archive.capture_failed(dict(item), caught.exception)
+        row, meta = self.video()
+        self.assertEqual((row["state"], row["folder"]), ("ready", self.folder))
+        self.assertNotIn("redownloading", meta)
+
     def test_only_ready_videos_can_be_downloaded_again(self):
         self.assertEqual(self.client.post("/api/videos/zzzzzzzzzzz/redownload", json={}).status_code, 404)
 

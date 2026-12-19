@@ -171,8 +171,8 @@ async function run() {
     await until(()=>evaluate('document.querySelectorAll(".card").length===60&&!document.querySelector(".new-badge")'),'New badge did not disappear after opening');
     await click('[data-action=settings]');
     const fieldHeights=await evaluate('[...document.querySelectorAll(".prefs-grid select,.prefs-grid input")].map(element=>element.getBoundingClientRect().height)');
-    assert.ok(fieldHeights.length===10&&fieldHeights.every(height=>height===38),JSON.stringify(fieldHeights));
-    assert.equal(await evaluate('Math.abs(document.querySelector("[name=pref_auto_subtitles]").getBoundingClientRect().top-document.querySelector("[name=pref_max_duration]").getBoundingClientRect().top)<1'),true);
+    assert.ok(fieldHeights.length===11&&fieldHeights.every(height=>height===38),JSON.stringify(fieldHeights));
+    assert.equal(await evaluate('Math.abs(document.querySelector("[name=pref_auto_subtitles]").getBoundingClientRect().top-document.querySelector("[name=pref_quality_fallback]").getBoundingClientRect().top)<1'),true);
     const settingsImage=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(os.tmpdir(),'gridtube-settings-preview.png'),Buffer.from(settingsImage.data,'base64'));
     assert.equal(await evaluate('document.querySelector("[name=pref_lives]").closest("label").firstChild.textContent.trim()'),'Lives');

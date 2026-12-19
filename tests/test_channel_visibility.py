@@ -109,9 +109,44 @@ class PlaylistResolutionTests(Base):
         with self.archive.db() as db:
             self.assertEqual(db.execute("SELECT error FROM video WHERE id='ccccccccccc'").fetchone()[0], "resolution_choice")
 
+    def test_the_rule_survives_the_start_of_the_download(self):
+        # The download reads the video's details from YouTube before it finds the missing resolution.
+        self.download("below")
+        def download(url, prefs, work, bundle, progress, *, on_title, cancel=None, kind="videos", check_policy=None):
+            check_policy("videos", {"id": "ccccccccccc", "title": "Part 3", "duration": 60})
+            raise collector.ResolutionChoiceNeeded([144, 240])
+        with self.archive.db() as db:
+            item = dict(db.execute("SELECT * FROM video WHERE id='ccccccccccc'").fetchone())
+            db.execute("UPDATE video SET state='running' WHERE id='ccccccccccc'")
+        with patch.object(collector, "download", side_effect=download):
+            with self.assertRaises(collector.ResolutionChoiceNeeded) as caught:
+                self.archive.capture(item)
+        self.archive.capture_failed(item, caught.exception)
+        quality, metadata, state = self.video("ccccccccccc")
+        self.assertEqual((quality, state, metadata.get("title")), ("240", "queued", "Part 3"))
+
+    def test_the_global_preference_decides_when_nothing_else_was_chosen(self):
+        response = self.client.put("/api/settings", json={"quality_fallback": "below"})
+        self.assertLess(response.status_code, 300, response.json)
+        self.client.post("/api/downloads", json={"url": "https://youtu.be/ddddddddddd", "overrides": {"quality": "480"}})
+        with self.archive.db() as db:
+            db.execute("UPDATE video SET state='running' WHERE id='ddddddddddd'")
+        self.archive.capture_failed({"id": "ddddddddddd"}, collector.ResolutionChoiceNeeded([144, 360, 720]))
+        self.assertEqual(self.video("ddddddddddd")[::2], ("360", "queued"))
+        # A playlist that chose to ask still asks.
+        self.download("ask")
+        with self.archive.db() as db:
+            db.execute("UPDATE video SET state='running' WHERE id='ccccccccccc'")
+        self.archive.capture_failed({"id": "ccccccccccc"}, collector.ResolutionChoiceNeeded([144, 360]))
+        with self.archive.db() as db:
+            self.assertEqual(db.execute("SELECT error FROM video WHERE id='ccccccccccc'").fetchone()[0], "resolution_choice")
+        # Channels and single links cannot override it.
+        self.assertEqual(self.client.post("/api/downloads", json={"url": "https://youtu.be/eeeeeeeeeee",
+                                                                  "overrides": {"quality_fallback": "above"}}).status_code, 400)
+
     def test_asking_keeps_the_previous_behaviour(self):
         self.download("ask")
-        self.assertEqual(self.video("aaaaaaaaaaa")[:2], ("480", {"duration": 60}))
+        self.assertEqual(self.video("aaaaaaaaaaa")[:2], ("480", {"duration": 60, "quality_fallback": "ask"}))
         self.assertEqual(self.download("sideways").json["error"], "invalid_resolution_choice")
 
 

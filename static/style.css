@@ -595,7 +595,6 @@ a.history-title:hover{text-decoration:underline}
 .playlist-preview-list li span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .playlist-preview-list li small{color:var(--muted)}
 .playlist-preview-list li small{display:block}
-.playlist-preview-list li small.resolution-gap{color:var(--warning)}
 .playlist-resolutions{display:grid;gap:8px;margin-top:10px}
 .playlist-resolutions progress{width:100%}
 .resolution-fallback{display:grid;gap:6px;border:1px solid var(--edge);border-radius:7px;padding:10px}

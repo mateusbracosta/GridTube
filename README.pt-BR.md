@@ -199,7 +199,7 @@ Em **Organizar vídeo → Excluir vídeo**, escolha **Remover da biblioteca** pa
 
 ### Modo de download
 
-- **Resolução máxima** vale para os dois modos. Pode ser definida globalmente, por canal ou por vídeo. Alterar apenas a resolução mantém o modo herdado. **Melhor disponível (sem limite)** remove o teto de resolução. Alguns vídeos não têm todas as resoluções no YouTube; um vídeo longo pode ter 360p e 720p, mas não 480p. O GridTube não troca por outra sozinho: o vídeo fica na fila aguardando você escolher. Ao colar um link, a lista mostra somente o que aquele vídeo oferece. Ao marcar vídeos de um canal, o GridTube consulta até 20 deles e lista somente as resoluções que todos têm, além de **Melhor disponível**. Nos dois formulários, se faltar a sua resolução padrão, o botão de baixar fica bloqueado até você escolher. Use **Escolher resolução** no vídeo que aguarda, **Escolher para todos**, ou marque vários e use **Alterar resolução**.
+- **Resolução máxima** vale para os dois modos. Pode ser definida globalmente, por canal ou por vídeo. Alterar apenas a resolução mantém o modo herdado. **Melhor disponível (sem limite)** remove o teto de resolução. Alguns vídeos não têm todas as resoluções no YouTube; um vídeo longo pode ter 360p e 720p, mas não 480p. Por padrão o GridTube não troca por outra sozinho: o vídeo fica na fila aguardando você escolher. Em **Configurações → Downloads → Quando faltar a resolução** dá para usar a mais próxima abaixo ou acima em todos os downloads; a conferência de uma playlist pode escolher outra opção só para ela. Ao colar um link, a lista mostra somente o que aquele vídeo oferece. Ao marcar vídeos de um canal, o GridTube consulta até 20 deles e lista somente as resoluções que todos têm, além de **Melhor disponível**. Nos dois formulários, se faltar a sua resolução padrão, o botão de baixar fica bloqueado até você escolher. Use **Escolher resolução** no vídeo que aguarda, **Escolher para todos**, ou marque vários e use **Alterar resolução**.
 - **Compacto** é o padrão. Dentro do limite configurado, o app encontra a melhor resolução e taxa de quadros disponíveis e prioriza o menor tamanho estimado entre as variantes comparáveis.
 - **Qualidade original** seleciona a maior resolução e taxa de quadros dentro do mesmo limite e segue a preferência de qualidade da origem nos formatos equivalentes. O app copia a imagem e o áudio fornecidos pelo YouTube em ambos os modos. A imagem corresponde à versão publicada na plataforma.
 
@@ -270,7 +270,7 @@ O GridTube atualiza os caminhos e as playlists após reconhecer uma movimentaç�
 Com o serviço parado, copie `data/` e a pasta do acervo para restaurar o estado completo. Guarde também `compose.yaml` e a imagem do app. No novo host, ajuste `GRIDTUBE_ARCHIVE_PATH` para apontar para a cópia do acervo. Depois de construir para a arquitetura do outro host, exporte e importe a imagem conforme abaixo.
 
 ~~~sh
-docker save -o gridtube-image.tar gridtube:0.7.58
+docker save -o gridtube-image.tar gridtube:0.7.59
 docker load -i gridtube-image.tar
 docker compose up -d --no-build --pull never
 ~~~
@@ -311,7 +311,7 @@ A página **Downloads** tem botões que agem sobre toda a fila de uma vez. **Pau
 
 Um vídeo baixado sozinho, por link ou por playlist, fica em **Avulsos**, mas o player mostra o canal do YouTube dele com nome, foto e descrição. Ao clicar no canal, a página dele abre como a de qualquer outro, com banner e os vídeos avulsos que estão no acervo. Esse canal fica fora da barra lateral. Em **Editar canal**, cada canal tem **Exibir na barra de canais**, para colocá-lo lá ou tirar qualquer canal dela. Adicionar o mesmo canal depois por **Adicionar canal** reaproveita esse canal e o mostra na barra.
 
-Ao conferir uma playlist em **Baixar por link**, o GridTube mostra quais vídeos que faltam não têm a resolução escolhida e quais resoluções eles oferecem. Escolha usar a resolução mais próxima abaixo, a mais próxima acima, ou deixar esses vídeos na fila para escolher em cada um. Os vídeos além dos 30 primeiros são conferidos ao baixar, com a mesma regra.
+Ao conferir uma playlist em **Baixar por link**, escolha uma vez o que fazer com os vídeos que não tiverem a resolução escolhida: usar a mais próxima abaixo, a mais próxima acima, ou deixar na fila para escolher em cada um. A fila descobre quais vídeos não a têm enquanto baixa e aplica essa escolha.
 
 Em **Limpar dados do app**, digite `RESET` para apagar os dados do app e manter `library/`. Para apagar também os vídeos e os arquivos auxiliares dessa biblioteca, marque a caixa de exclusão no HD e digite `RESET MEDIA`. A restauração e a limpeza entram em vigor na reinicialização do serviço.
 

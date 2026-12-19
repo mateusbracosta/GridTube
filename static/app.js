@@ -266,7 +266,7 @@ const translations = {
   compact: ["Compacto","Compact"],
   originalQuality: ["Qualidade original","Original quality"],
   quality: ["Resolução máxima","Maximum resolution"],
-  resolutionHelp: ["O limite de resolução vale para os dois modos. Se o vídeo não tiver essa resolução, ele fica na fila aguardando você escolher outra. Melhor disponível remove o limite.","The resolution limit applies to both modes. If a video lacks that resolution, it waits in the queue until you pick another one. Best available removes the limit."],
+  resolutionHelp: ["O limite de resolução vale para os dois modos. Se o vídeo não tiver essa resolução, segue a opção global Quando faltar a resolução: esperar na fila sua escolha ou usar a mais próxima. Melhor disponível remove o limite.", "The resolution limit applies to both modes. If a video lacks that resolution, the global When the resolution is missing option decides: wait in the queue for your choice or use the nearest one. Best available removes the limit."],
   resolutionWaitNote: ["Vídeos sem a resolução escolhida ficam na fila aguardando você escolher outra.","Videos without the chosen resolution wait in the queue until you pick another one."],
   awaitingResolution: ["Aguardando resolução","Waiting for a resolution"],
   resolution_choice: ["A resolução pedida não existe neste vídeo","The requested resolution is not offered for this video"],
@@ -563,12 +563,8 @@ const translations = {
   takeout_file_too_large: ["Um dos arquivos é grande demais. Envie só inscrições, playlists e histórico.","One of the files is too large. Send only subscriptions, playlists and history."],
   showInSidebar: ["Exibir na barra de canais","Show in the channel sidebar"],
   showInSidebarHelp: ["Desmarcado, o canal some da barra lateral, mas continua abrindo pelo player e pela busca, com os vídeos dele.","When unticked, the channel leaves the sidebar but still opens from the player and search, with its videos."],
-  resolutionGap: ["sem {quality}p · tem {offered}","no {quality}p · has {offered}"],
-  resolutionWillUse: ["vai usar","will use"],
-  resolutionAskLater: ["você escolhe na fila","you choose in the queue"],
-  playlistLacking: ["{count} de {total} vídeos não têm {quality}p. O que fazer com eles?","{count} of {total} videos do not have {quality}p. What should be done with them?"],
-  playlistUnchecked: ["Se algum vídeo não tiver {quality}p:","If a video does not have {quality}p:"],
-  playlistUncheckedNote: ["{count} vídeos não foram consultados agora; a mesma regra vale quando forem baixados.","{count} videos were not checked now; the same rule applies when they download."],
+  qualityFallbackLabel: ["Quando faltar a resolução","When the resolution is missing"],
+  playlistResolutionRule: ["Se algum vídeo não tiver {quality}p, o que fazer?","If a video does not have {quality}p, what should happen?"],
   resolutionBelow: ["Usar a resolução mais próxima abaixo","Use the nearest resolution below"],
   resolutionAbove: ["Usar a resolução mais próxima acima","Use the nearest resolution above"],
   resolutionAsk: ["Deixar na fila para eu escolher em cada vídeo","Leave them in the queue so I choose for each video"],
@@ -1798,9 +1794,12 @@ function prefs(values,local,{single=false,inherited={},inheritLabel=t("inherit")
     lives:[["include",t("includeLives")],["exclude",t("excludeLives")],["only",t("onlyLives")]],
     audio:[["original",t("original")],...languages],
     subtitles:[["none",t("none")],["both",t("both")],...languages],
-    auto_subtitles:[["true",t("yes")],["false",t("no")]]
+    auto_subtitles:[["true",t("yes")],["false",t("no")]],
+    quality_fallback:[["ask","resolutionAsk"],["below","resolutionBelow"],["above","resolutionAbove"]].map(([k,label])=>[k,t(label)])
   };
   if (single) { delete choices.shorts;delete choices.lives; }
+  // Only the global preferences choose what happens when a resolution is missing.
+  if (single||local) delete choices.quality_fallback;
   const numericField=(key,label,placeholder,help)=>`<label>${t(label)}<input type="number" min="0" max="1000000" step="1"
     name="pref_${key}" value="${esc(local?(values[key]??""):(values[key]||""))}" placeholder="${esc(placeholder)}"><small class="note">${help}</small></label>`;
   const durationDefault=local?`${inheritLabel} · ${inherited.max_duration?`${inherited.max_duration} min`:t("noLimit")}`:t("noLimit");
@@ -1810,7 +1809,7 @@ function prefs(values,local,{single=false,inherited={},inheritLabel=t("inherit")
   return `<div class="cols prefs-grid">${Object.entries(choices).map(([key,items])=>{
     const inheritedChoice = items.find(([value])=>value===String(inherited[key]))?.[1];
     const inheritedOption = inheritedChoice ? `${inheritLabel} · ${inheritedChoice}` : inheritLabel;
-    return select(`pref_${key}`,t(key==="auto_subtitles"?"autoSub":key),
+    return select(`pref_${key}`,t(key==="auto_subtitles"?"autoSub":key==="quality_fallback"?"qualityFallbackLabel":key),
       local?[["",inheritedOption],...items]:items,String(values[key]??""));
   }).join("")}${numericFields}</div>${single?`<small class="note">${t("resolutionHelp")}</small>`:
     `<details class="prefs-help"><summary>${t("downloadPreferencesHelp")}</summary><p class="note">${t("resolutionHelp")} ${t("livesHelp")}</p></details>`}`;
@@ -1928,7 +1927,7 @@ function downloadByLink() {
         return paintPreview(preview);
       }
       const result = await api("/playlist-downloads","POST",{url,channel:target,overrides,
-        quality_fallback:data.get("qualityFallback")||"below"});
+        quality_fallback:data.get("qualityFallback")||state.settings.quality_fallback||"ask"});
       await finish([fill(result.created?"playlistCreated":"playlistUpdated",{name:result.playlist.name}),
         result.queued?`${result.queued} ${t("queued")}`:t("playlistNothingMissing"),
         result.blocked?`${t("blockedDownloads")} · ${result.blocked}`:""].filter(Boolean).join(" · "));
@@ -1950,56 +1949,24 @@ function downloadByLink() {
       ${data.playlist?`<p class="note">${esc(fill("playlistLinked",{name:data.playlist.name}))}</p>`:""}
       <ol class="playlist-preview-list"></ol><div class="playlist-resolutions"></div>`;
     paintResolutions(data);
-    lookupPlaylistResolutions(data);
   }
-  // Missing videos are listed one at a time before downloading, so a resolution they lack shows up here.
-  const playlistLookupLimit = 30;
+  // The queue finds which videos lack the resolution when it downloads them; the rule chosen here applies to all.
   const requestedQuality = () => String(form.elements.pref_quality?.value
     || {...state.settings,...channelOf(form.elements.channel.value)?.overrides}.quality);
-  const fallbackChoice = () => form.querySelector('[name="qualityFallback"]:checked')?.value || "below";
-  function pickFor(offered, choice, requested) {
-    const lower=offered.filter(value=>value<Number(requested)), higher=offered.filter(value=>value>Number(requested));
-    return choice==="above" ? (higher.length?Math.min(...higher):Math.max(...offered)) : (lower.length?Math.max(...lower):Math.min(...offered));
-  }
+  const fallbackChoice = () => form.querySelector('[name="qualityFallback"]:checked')?.value || state.settings.quality_fallback || "ask";
   function paintResolutions(data) {
     if (preview!==data) return;
-    const box=get("playlist-preview"), list=box.querySelector(".playlist-preview-list");
-    const requested=requestedQuality(), choice=fallbackChoice();
-    const missing=data.entries.filter(entry=>entry.state==="missing");
-    const checked=missing.slice(0,playlistLookupLimit);
-    const waiting=checked.filter(entry=>!knownResolutions.has(entry.id)&&!data.unreadable?.has(entry.id)).length;
-    const lacking=checked.filter(entry=>lacksResolution(requested,knownResolutions.get(entry.id)||[]));
-    list.innerHTML=data.entries.map(entry=>{
-      const offered=knownResolutions.get(entry.id)||[];
-      const gap=entry.state==="missing"&&lacksResolution(requested,offered);
-      const outcome=gap?(choice==="ask"?t("resolutionAskLater"):`${t("resolutionWillUse")} ${pickFor(offered,choice,requested)}p`):"";
-      return `<li class="${entry.state}"><span>${esc(entry.title)}</span><small>${entry.duration?`${duration(entry.duration)} · `:""}${t(stateLabel[entry.state])}</small>
-        ${gap?`<small class="resolution-gap">${esc(fill("resolutionGap",{quality:requested,offered:offered.map(value=>`${value}p`).join(", ")}))} · ${esc(outcome)}</small>`:""}</li>`;
-    }).join("");
-    const unchecked=missing.length-checked.length;
-    const extra=box.querySelector(".playlist-resolutions");
-    const showChoice=/^\d+$/.test(requested)&&(lacking.length||unchecked);
-    extra.innerHTML=`${waiting?`<p class="note">${t("checkingResolutions")} ${checked.length-waiting}/${checked.length}</p>
-        <progress max="${checked.length}" value="${checked.length-waiting}"></progress>`:""}
-      ${showChoice?`<fieldset class="resolution-fallback"><legend>${esc(lacking.length
-          ? fill("playlistLacking",{count:lacking.length,total:checked.length,quality:requested})
-          : fill("playlistUnchecked",{quality:requested}))}</legend>
+    const box=get("playlist-preview"), requested=requestedQuality(), choice=fallbackChoice();
+    box.querySelector(".playlist-preview-list").innerHTML=data.entries.map(entry=>
+      `<li class="${entry.state}"><span>${esc(entry.title)}</span><small>${entry.duration?`${duration(entry.duration)} · `:""}${t(stateLabel[entry.state])}</small></li>`).join("");
+    box.querySelector(".playlist-resolutions").innerHTML=/^\d+$/.test(requested)&&data.missing
+      ? `<fieldset class="resolution-fallback"><legend>${esc(fill("playlistResolutionRule",{quality:requested}))}</legend>
         ${[["below","resolutionBelow"],["above","resolutionAbove"],["ask","resolutionAsk"]].map(([value,label])=>
-          `<label class="check"><input type="radio" name="qualityFallback" value="${value}" ${value===choice?"checked":""}>${t(label)}</label>`).join("")}
-        ${unchecked?`<p class="note">${esc(fill("playlistUncheckedNote",{count:unchecked}))}</p>`:""}</fieldset>`:""}`;
-  }
-  async function lookupPlaylistResolutions(data) {
-    data.unreadable = data.unreadable || new Set();
-    for (const entry of data.entries.filter(item=>item.state==="missing").slice(0,playlistLookupLimit)) {
-      if (preview!==data||!modal.open) return;
-      if (knownResolutions.has(entry.id)||data.unreadable.has(entry.id)) continue;
-      try { await lookupResolutions(watchUrl(entry.id)); } catch { data.unreadable.add(entry.id); }
-      paintResolutions(data);
-    }
-    paintResolutions(data);
+          `<label class="check"><input type="radio" name="qualityFallback" value="${value}" ${value===choice?"checked":""}>${t(label)}</label>`).join("")}</fieldset>`
+      : "";
   }
   form.addEventListener("change", event => {
-    if (preview && (event.target.name==="qualityFallback"||event.target.name==="pref_quality"||event.target.name==="channel")) paintResolutions(preview);
+    if (preview && (event.target.name==="pref_quality"||event.target.name==="channel")) paintResolutions(preview);
   });
   const changeKind = () => {
     const playlist = kind()==="playlist";
