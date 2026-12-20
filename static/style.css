@@ -72,7 +72,6 @@ main{max-width:1610px;margin:auto;padding:24px clamp(18px,3.3vw,48px) 48px}
 .channel-page .channel-actions button:hover:not(:disabled),.content-tabs button:hover:not(:disabled),.feed-filters button:hover:not(:disabled){background:var(--hover);border-color:var(--hover-edge);color:var(--text)}
 .content-tabs button[aria-pressed=true],.content-tabs button[aria-pressed=true]:hover:not(:disabled),.feed-filters button[aria-pressed=true],.feed-filters button[aria-pressed=true]:hover:not(:disabled){background:var(--text);border-color:var(--text);color:var(--bg);font-weight:600}
 @media(max-width:1150px){.library-order{order:1;margin-left:auto}.feed-filters{order:2;flex-basis:100%;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}.feed-filters button{white-space:nowrap;flex:none}}
-.quality-badge{display:inline-block;width:fit-content;margin:5px 6px 0 0;padding:2px 6px;border:1px solid var(--warning-edge);border-radius:4px;background:var(--warning-bg);color:var(--warning);font-size:11px;font-weight:600;line-height:1.4;cursor:help}
 .watched-badge{display:inline-block;margin-top:5px;padding:2px 6px;font-size:11px;border:1px solid var(--edge);border-radius:4px;color:var(--muted)}
 .new-badge{display:inline-block;width:fit-content;margin-top:5px;padding:2px 6px;border-radius:4px;background:#343434;color:#f5f5f5;font-size:11px;font-weight:700;line-height:1.4}
 .muted,small{color:var(--muted)}
@@ -560,7 +559,7 @@ dialog.catalog-dialog{width:min(810px,calc(100% - 22px))}
 a.history-title:hover{text-decoration:underline}
 .history-meta{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .history-item.gone .history-title{color:var(--muted)}
-.watch-habits{margin-top:28px}
+.watch-habits{margin-top:24px}
 .habit-chart{max-width:560px}
 .weekdays .habit-bar{justify-content:center}
 .weekdays .habit-bar i{width:55%}
@@ -590,16 +589,14 @@ a.history-title:hover{text-decoration:underline}
 .link-kind input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 .playlist-preview{border:1px solid var(--edge);border-radius:8px;padding:12px;background:var(--inside)}
 .playlist-preview h3{margin:0 0 4px;font-size:15px}
-.playlist-preview-list{margin:8px 0 0;padding:0 0 0 22px;max-height:240px;overflow:auto;font-size:13px}
+/* Long titles must not widen the dialog: only the list scrolls, vertically. */
+.playlist-preview{min-width:0;max-width:100%}
+.playlist-preview-list{margin:8px 0 0;padding:0 0 0 22px;max-height:240px;overflow-x:hidden;overflow-y:auto;font-size:13px;min-width:0}
+.playlist-preview-list li{min-width:0}
 .playlist-preview-list li{padding:3px 0}
 .playlist-preview-list li span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .playlist-preview-list li small{color:var(--muted)}
 .playlist-preview-list li small{display:block}
-.playlist-resolutions{display:grid;gap:8px;margin-top:10px}
-.playlist-resolutions progress{width:100%}
-.resolution-fallback{display:grid;gap:6px;border:1px solid var(--edge);border-radius:7px;padding:10px}
-.resolution-fallback legend{padding:0 4px}
-.resolution-fallback label.check{justify-content:flex-start;font-weight:400}
 .queue-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
 .queue-paused{display:inline-flex;gap:6px;align-items:center;color:var(--warning);font-weight:600}
 .queue-paused svg{width:16px;height:16px}
@@ -609,3 +606,13 @@ a.history-title:hover{text-decoration:underline}
 .full-backup-list small{color:var(--muted)}
 #takeout-form fieldset{display:grid;gap:8px;border:1px solid var(--edge);border-radius:7px;padding:10px}
 #takeout-form small{color:var(--muted)}
+/* Manual order: cards can be dragged; a line shows where the video will land. */
+.card.reorderable{cursor:grab}
+.card.dragging{opacity:.45}
+.card.drop-before{box-shadow:-4px 0 0 var(--accent)}
+.card.drop-after{box-shadow:4px 0 0 var(--accent)}
+.reorder-hint{margin:0 0 10px}
+.organize-order{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.organize-order span{flex-basis:100%;font-size:13px;color:var(--muted)}
+
+.archive-statistics+.watch-statistics{margin-top:24px}

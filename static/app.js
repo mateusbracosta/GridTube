@@ -50,13 +50,16 @@ const translations = {
   playlist_write_failed: ["Não foi possível salvar uma playlist no HD.","Could not save a playlist to disk."],
   publish_incomplete: ["A gravação no acervo foi interrompida. Tente baixar novamente.","Saving to the archive was interrupted. Try downloading again."],
   libraryCheck: ["Conferir arquivos do acervo","Check archive files"],
-  libraryCheckHelp: ["Use depois de mover uma pasta de vídeo ou excluir um vídeo fora do GridTube, por exemplo pelo gerenciador de arquivos.","Use after moving a video folder or deleting a video outside GridTube, for example in a file manager."],
+  libraryCheckHelp: ["Confere se os arquivos do acervo estão no lugar e se cada vídeo baixado está completo: arquivo legível, imagem e áudio juntos e do começo ao fim. Use também depois de mover ou excluir vídeos fora do GridTube, por exemplo pelo gerenciador de arquivos.", "Checks that the archive files are in place and that every downloaded video is complete: a readable file, with picture and sound joined and running to the end. Also use it after moving or deleting videos outside GridTube, for example in a file manager."],
   libraryCheckEmpty: ["Nenhuma mudança detectada.","No changes detected."],
   libraryMoved: ["movidos","moved"],
   libraryMissing: ["em Removidos","moved to Removed"],
   libraryRestored: ["restaurados","restored"],
   libraryAmbiguous: ["com destinos duplicados","with duplicate destinations"],
-  libraryIncomplete: ["com áudio ou vídeo incompleto","with incomplete audio or video"],
+  libraryRepair: ["Baixar de novo os vídeos com defeito (a cópia atual fica até a nova ficar pronta)", "Download damaged videos again (the current copy stays until the new one is ready)"],
+  libraryRepairing: ["sendo baixados de novo", "being downloaded again"],
+  libraryChecking: ["Conferindo os arquivos; pode levar alguns minutos.", "Checking the files; this can take a few minutes."],
+  libraryIncomplete: ["com defeito (arquivo ilegível, sem imagem ou som, ou incompleto)", "damaged (unreadable, missing picture or sound, or incomplete)"],
   library_reconciled: ["Catálogo atualizado após conferência do acervo","Catalog updated after checking archive files"],
   library_check_failed: ["Não foi possível conferir o acervo. Verifique se o HD está acessível.","Could not check the archive. Make sure the drive is accessible."],
   external_media_missing: ["O arquivo sumiu do acervo. Devolva-o à pasta original ou baixe novamente.","The file is missing. Return it to its original folder or download it again."],
@@ -116,7 +119,6 @@ const translations = {
   redownloadQueued: ["Baixando de novo; a cópia atual continua até a nova ficar pronta.","Downloading again; the current copy stays until the new one is ready."],
   download_completed: ["Vídeo salvo","Video saved"],
   quality_unavailable: ["Resolução pedida indisponível no YouTube; salva a maior abaixo dela","Requested resolution unavailable on YouTube; saved the highest below it"],
-  qualityUnavailable: ["indisponível no YouTube; salvo em","unavailable on YouTube; saved in"],
   removed: ["Removidos","Removed"],
   removeVideo: ["Excluir vídeo","Remove video"],
   deleteChannel: ["Excluir canal e vídeos","Delete channel and videos"],
@@ -495,6 +497,20 @@ const translations = {
   combineFilters: ["Os filtros selecionados são combinados para refinar os resultados.","Selected filters are combined to narrow the results."],
   sortOrder: ["Ordem dos vídeos","Video order"],
   newest: ["Mais recentes primeiro","Newest first"],
+  manualOrder: ["Ordem manual", "Manual order"],
+  reorderHint: ["Arraste os vídeos para mudar a ordem. No celular, use o ⋯ de cada vídeo.", "Drag videos to change the order. On a phone, use each video's ⋯."],
+  orderPosition: ["Posição na ordem manual", "Position in the manual order"],
+  orderStart: ["Para o início", "To the start"],
+  orderUp: ["Subir", "Move up"],
+  orderDown: ["Descer", "Move down"],
+  orderEnd: ["Para o fim", "To the end"],
+  archiveSummary: ["Acervo", "Archive"],
+  archiveLength: ["Duração total", "Total length"],
+  archiveSpace: ["Espaço ocupado", "Space used"],
+  archiveFiles: ["arquivos", "files"],
+  archiveFailed: ["com falha", "failed"],
+  freeDisk: ["Livre no disco", "Free on disk"],
+  inQueue: ["Na fila", "In the queue"],
   oldest: ["Mais antigos primeiro","Oldest first"],
   invalid_sort: ["Ordem inválida.","Invalid sort order."],
   invalid_filter: ["Filtro inválido.","Invalid filter."],
@@ -563,8 +579,9 @@ const translations = {
   takeout_file_too_large: ["Um dos arquivos é grande demais. Envie só inscrições, playlists e histórico.","One of the files is too large. Send only subscriptions, playlists and history."],
   showInSidebar: ["Exibir na barra de canais","Show in the channel sidebar"],
   showInSidebarHelp: ["Desmarcado, o canal some da barra lateral, mas continua abrindo pelo player e pela busca, com os vídeos dele.","When unticked, the channel leaves the sidebar but still opens from the player and search, with its videos."],
+  redownloadOptions: ["Baixar de novo com outras opções", "Download again with other options"],
+  redownloadOptionsNote: ["A cópia atual continua no acervo até a nova ficar pronta e então é substituída. Se o novo download falhar, a cópia atual é mantida.", "The current copy stays in the archive until the new one is ready, then it is replaced. If the new download fails, the current copy is kept."],
   qualityFallbackLabel: ["Quando faltar a resolução","When the resolution is missing"],
-  playlistResolutionRule: ["Se algum vídeo não tiver {quality}p, o que fazer?","If a video does not have {quality}p, what should happen?"],
   resolutionBelow: ["Usar a resolução mais próxima abaixo","Use the nearest resolution below"],
   resolutionAbove: ["Usar a resolução mais próxima acima","Use the nearest resolution above"],
   resolutionAsk: ["Deixar na fila para eu escolher em cada vídeo","Leave them in the queue so I choose for each video"],
@@ -664,6 +681,52 @@ let channelTag = localStorage.getItem("gridtube.channelTag")||"";
 let playlistTag = localStorage.getItem("gridtube.playlistTag")||"";
 let libraryFilters = new Set();
 let sortOrder = localStorage.getItem("gridtube.sort")==="oldest"?"oldest":"newest";
+// Playlists and channels remember their own order; a page arranged by hand opens that way on every device.
+let scopeOrders = {};
+try { scopeOrders = JSON.parse(localStorage.getItem("gridtube.scopeSort")||"{}")||{}; } catch { scopeOrders = {}; }
+const orderable = key => /^(playlist|channel):/.test(key||"");
+function sortFor(key) {
+  if (!orderable(key)) return sortOrder;
+  if (["newest","oldest","manual"].includes(scopeOrders[key])) return scopeOrders[key];
+  return (state.manual_order||[]).includes(key) ? "manual" : sortOrder;
+}
+function enableReorder(active) {
+  const grid = get("library");
+  let dragged = null;
+  const clear = () => grid.querySelectorAll(".drop-before,.drop-after").forEach(element=>element.classList.remove("drop-before","drop-after"));
+  const target = event => event.target.closest?.(".card.reorderable");
+  // Wide cards (list view) split top and bottom; grid cards split left and right.
+  const after = (element,event) => { const box=element.getBoundingClientRect(); return box.width>box.height*2 ? event.clientY>box.top+box.height/2 : event.clientX>box.left+box.width/2; };
+  if (!active) { grid.ondragstart=grid.ondragover=grid.ondragleave=grid.ondragend=grid.ondrop=null; return; }
+  for (const element of grid.querySelectorAll(".grid .card[data-video-id]")) { element.draggable=true; element.classList.add("reorderable"); }
+  grid.ondragstart = event => {
+    const element = target(event);
+    if (!element) return;
+    dragged = element;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", element.dataset.videoId);
+    element.classList.add("dragging");
+  };
+  grid.ondragover = event => {
+    const element = target(event);
+    if (!dragged||!element||element===dragged) return;
+    event.preventDefault();
+    clear();
+    element.classList.add(after(element,event)?"drop-after":"drop-before");
+  };
+  grid.ondragleave = event => { if (!grid.contains(event.relatedTarget)) clear(); };
+  grid.ondragend = () => { clear(); dragged?.classList.remove("dragging"); dragged=null; };
+  grid.ondrop = async event => {
+    const element = target(event);
+    if (!dragged||!element||element===dragged) return;
+    event.preventDefault();
+    const moving = dragged, place = after(element,event) ? "after" : "before";
+    clear(); moving.classList.remove("dragging"); dragged = null;
+    element.insertAdjacentElement(place==="after"?"afterend":"beforebegin", moving);
+    try { await api("/order","POST",{scope,video_id:moving.dataset.videoId,[place]:element.dataset.videoId}); }
+    finally { await refresh(); }
+  };
+}
 const selectedVideos = new Map();
 let selectionContext = "", lastSelectedVideo = null;
 let catalog = null, flashTimer;
@@ -827,8 +890,8 @@ async function showLocation(autoplay=false, restore=false) {
 
 async function loadNext(item, player) {
   const query = new URLSearchParams({summary:"1"});
-  query.set("sort",sortOrder);
   const playlistScope=history.state?.playlistScope||"";
+  query.set("sort",sortFor(playlistScope));
   if(playlistScope) query.set("scope",playlistScope);
   applyVisibility(query);
   const {videos,total} = await api(`/videos?${query}&page=1`);
@@ -956,7 +1019,7 @@ async function loadLibrary() {
   if (!["downloads","removed"].includes(scope)) applyVisibility(query);
   if(channelTag&&!["downloads","removed"].includes(scope))query.set("channel_tag",channelTag);
   if(playlistTag&&!["downloads","removed"].includes(scope))query.set("playlist_tag",playlistTag);
-  query.set("sort",sortOrder);
+  query.set("sort",sortFor(scope));
   if (!["downloads","removed"].includes(scope)) {
     for (const filter of libraryFilters) query.append("filter",filter);
     const now=new Date();query.set("today",`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,"0")}${String(now.getDate()).padStart(2,"0")}`);
@@ -968,10 +1031,10 @@ async function loadLibrary() {
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
     const openPlaylist = channelPlaylist ? await channelPlaylistInfo(sourceChannel) : null;
     if (id!==lastRequest) return;
-    const signature = JSON.stringify([scope,search,page,contentKind,channelPlaylist,openPlaylist,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortOrder,videos,total,queueState,state.channels,state.playlists]);
+    const signature = JSON.stringify([scope,search,page,contentKind,channelPlaylist,openPlaylist,hideShorts,hideLives,channelTag,playlistTag,[...libraryFilters],sortFor(scope),videos,total,queueState,state.channels,state.playlists]);
     if (prior===signature) return;
     prior=signature; displayed=videos;
-    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${channelPlaylist}\n${hideShorts}\n${hideLives}\n${channelTag}\n${playlistTag}\n${[...libraryFilters].sort()}\n${sortOrder}`;
+    const context = `${scope}\n${search}\n${hasTabs?contentKind:"all"}\n${channelPlaylist}\n${hideShorts}\n${hideLives}\n${channelTag}\n${playlistTag}\n${[...libraryFilters].sort()}\n${sortFor(scope)}`;
     if (selectionContext!==context) { selectedVideos.clear(); lastSelectedVideo=null; selectionContext=context; }
     const channel = scope.startsWith("channel:") && channelOf(scope.slice(8));
     const playlist = scope.startsWith("playlist:") && state.playlists.find(p => p.id===scope.slice(9));
@@ -987,7 +1050,7 @@ async function loadLibrary() {
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
         ${playlist.youtube&&!playlist.youtube.channel&&!playlist.youtube.id.startsWith("takeout-")&&playlist.youtube.id!=="WL"?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
-        <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortOrder}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
+        <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortFor(scope)}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
     const linkedChannel=playlist?.youtube&&channelOf(playlist.youtube.channel);
     const playlistMeta=playlist?`<div class="collection-meta">
       ${linkedChannel?`<p class="muted youtube-origin">${icon("link")} ${esc(fill("fromYoutubePlaylist",{channel:linkedChannel.name}))}</p>`:""}
@@ -1014,9 +1077,16 @@ async function loadLibrary() {
       ${[["all","all"],["new","filterNew"],["today","filterToday"],["week","filterWeek"],["unwatched","filterUnwatched"],["progress","filterProgress"]].map(([value,label])=>
         `<button type="button" data-action="libraryFilter" data-value="${value}" aria-pressed="${value==="all"?!libraryFilters.size:libraryFilters.has(value)}">${t(label)}</button>`).join("")}
       ${tagFilter}</div>`:"";
-    const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${["newest","oldest"].map(value=>option(value,t(value),sortOrder)).join("")}</select>`:"";
-    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + playlistBar + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + results + pages(page,total,60,"page");
-    if (get("library-order")) get("library-order").onchange=async event=>{sortOrder=event.target.value;localStorage.setItem("gridtube.sort",sortOrder);page=1;rememberLibrary();await loadLibrary();};
+    const manual=orderable(scope)&&sortFor(scope)==="manual"&&!isQueue&&!isRemoved;
+    const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${(orderable(scope)?["newest","oldest","manual"]:["newest","oldest"]).map(value=>option(value,t(value==="manual"?"manualOrder":value),sortFor(scope))).join("")}</select>`:"";
+    const reorderHint=manual&&videos.length>1?`<p class="note reorder-hint">${t("reorderHint")}</p>`:"";
+    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + playlistBar + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + reorderHint + results + pages(page,total,60,"page");
+    enableReorder(manual);
+    if (get("library-order")) get("library-order").onchange=async event=>{
+      if (orderable(scope)) { scopeOrders[scope]=event.target.value; localStorage.setItem("gridtube.scopeSort",JSON.stringify(scopeOrders)); }
+      else { sortOrder=event.target.value; localStorage.setItem("gridtube.sort",sortOrder); }
+      page=1;rememberLibrary();await loadLibrary();
+    };
     if(get("collection-tag-filter"))get("collection-tag-filter").onchange=async event=>{
       const value=event.target.value, split=value.indexOf(":");
       channelTag=value.startsWith("c:")?decodeURIComponent(value.slice(split+1)):"";
@@ -1223,12 +1293,21 @@ async function loadStatistics(id) {
   month.setDate(1);
   const params=new URLSearchParams({today:localDay(today),week:localDay(week),month:localDay(month)});
   try {
-    const [values,insights]=await Promise.all([api(`/statistics?${params}`),api("/statistics/insights")]);
+    const [values,insights,archived]=await Promise.all([api(`/statistics?${params}`),api("/statistics/insights"),api("/statistics/library")]);
     if(id!==lastRequest || scope!=="stats") return;
-    prior=JSON.stringify(["stats",values,insights,locale]); displayed=[];
+    prior=JSON.stringify(["stats",values,insights,archived,locale]); displayed=[];
+    const number=value=>new Intl.NumberFormat(locale).format(value||0);
+    const archiveCards=[["videos",number(archived.videos),archived.shorts||archived.streams?`${number(archived.shorts)} ${t("shorts")} · ${number(archived.streams)} ${t("streams")}`:""],
+      ["channels",number(archived.channels),""],["playlists",number(archived.playlists),""],
+      ["archiveLength",formatWatchTime(Math.round(archived.duration||0)),`${number(archived.watched)} ${t("watched").toLowerCase()}`],
+      ["archiveSpace",formatSize(archived.bytes)||"0 B",`${number(archived.files)} ${t("archiveFiles")}`],
+      ...(Number.isFinite(archived.free_bytes)?[["freeDisk",formatSize(archived.free_bytes),""]]:[]),
+      ...(archived.queued||archived.failed?[["inQueue",number(archived.queued),archived.failed?`${number(archived.failed)} ${t("archiveFailed")}`:""]]:[])];
     const periods=[["today",values.videos_today,values.completed_today],["thisWeek",values.videos_week,values.completed_week],
       ["thisMonth",values.videos_month,values.completed_month],["allTime",values.videos_all_time,values.completed_all_time]];
     get("library").innerHTML=`<div class="page-head"><h1>${t("statistics")}</h1></div>
+      <section class="watch-statistics archive-statistics" aria-label="${t("archiveSummary")}"><h2>${t("archiveSummary")}</h2>
+      <div class="watch-stat-grid">${archiveCards.map(([label,value,detail])=>`<article class="watch-stat-card"><span>${t(label)}</span><strong>${esc(value)}</strong>${detail?`<small>${esc(detail)}</small>`:""}</article>`).join("")}</div></section>
       <section class="watch-statistics" aria-label="${t("watchTime")}"><h2>${t("watchTime")}</h2>
       <div class="watch-stat-grid">${[["today",values.today],["thisWeek",values.week],["thisMonth",values.month],["allTime",values.all_time]].map(([label,value])=>
         `<article class="watch-stat-card"><span>${t(label)}</span><strong>${formatWatchTime(value)}</strong></article>`).join("")}</div></section>
@@ -1293,6 +1372,7 @@ function openSelectionMenu(item, anchor, point) {
   if (item.state==="ready") menu.innerHTML+=btn("markWatched",t(item.watched?"markUnwatched":"markWatched"),"eye","flat",item.id)+
     btn("ignoreVideo",t(item.ignored?"unignoreVideo":"ignoreVideo"),"eyeOff","flat",item.id);
   if (canChangeResolution(item)) menu.innerHTML+=btn("chooseResolution",t("changeResolution"),"settings","flat",item.id);
+  if (item.state==="ready") menu.innerHTML+=btn("redownloadOptions",t("redownloadOptions"),"download","flat",item.id);
   menu.querySelectorAll("button").forEach(button=>button.setAttribute("role","menuitem"));
   menu.returnFocus=anchor;
   document.body.append(menu);
@@ -1304,20 +1384,13 @@ function openSelectionMenu(item, anchor, point) {
   menu.querySelector("button").focus({preventScroll:true});
 }
 function newBadge(v) { return v.is_new?`<span class="new-badge">${t("newVideo")}</span>`:""; }
-function qualityShortfall(v) {
-  return v.quality_unavailable&&v.quality_saved?`${Number(v.quality_unavailable)}p ${t("qualityUnavailable")} ${Number(v.quality_saved)}p.`:"";
-}
-function qualityBadge(v) {
-  const note=qualityShortfall(v);
-  return note?`<span class="quality-badge" role="img" title="${esc(note)}" aria-label="${esc(note)}">${Number(v.quality_saved)}p · ${Number(v.quality_unavailable)}p ✕</span>`:"";
-}
 function card(v) {
   if (v.state!=="ready") return pendingCard(v);
   const length = duration(v.duration);
   return `<article class="card" data-video-id="${v.id}">${selectionCheckbox(v)}<a href="/watch/${v.id}" class="visual ${v.thumbnail?"":"no-thumb"}" data-action="watch" data-value="${v.id}" aria-label="${esc(`${t("play")} ${v.title}`)}">
     ${v.thumbnail?`<img src="${asset(v.id,v.thumbnail)}" alt="" loading="lazy">`:""}<span class="play">${icon("play")}</span>
     ${length?`<span class="timed">${length}</span>`:""}${v.position&&v.duration?`<progress max="${Number(v.duration)}" value="${Number(v.position)}"></progress>`:""}</a>
-    <div class="card-body"><div class="card-text"><h3>${esc(v.title)}</h3><small>${esc(originName(v))}${v.upload_date&&published(v.upload_date)?` · ${published(v.upload_date)}`:""}</small>${newBadge(v)}${qualityBadge(v)}${v.watched?`<span class="watched-badge">${t("watched")}</span>`:""}</div>
+    <div class="card-body"><div class="card-text"><h3>${esc(v.title)}</h3><small>${esc(originName(v))}${v.upload_date&&published(v.upload_date)?` · ${published(v.upload_date)}`:""}</small>${newBadge(v)}${v.watched?`<span class="watched-badge">${t("watched")}</span>`:""}</div>
     ${btn("organize",t("organize"),"more","flat icon-only",v.id)}</div></article>`;
 }
 function awaitingResolution(v) { return v.state==="failed"&&v.error==="resolution_choice"; }
@@ -1413,6 +1486,7 @@ function openSettings() {
         <p id="takeout-status" role="status"></p><p id="takeout-error" role="alert"></p></section>
       <section class="system-card"><h3>${t("libraryCheck")}</h3><p class="note">${t("libraryCheckHelp")}</p>
         <form id="library-check-form" class="stack">
+          <label class="check"><input type="checkbox" name="repair" checked>${t("libraryRepair")}</label>
           <p id="library-check-result" role="status"></p><p role="alert"></p>
           <button type="submit">${t("libraryCheck")}</button>
         </form></section>
@@ -1440,11 +1514,11 @@ function openSettings() {
     await finish();
     if (watchVideo&&get("player")) await loadNext(watchVideo,get("player"));
   });
-  bind("library-check-form",async ()=>{
+  bind("library-check-form",async data=>{
     const output = get("library-check-result");
-    output.textContent = "";
-    const result = await api("/system/library/check","POST",{});
-    const labels = {moved:"libraryMoved",missing:"libraryMissing",restored:"libraryRestored",ambiguous:"libraryAmbiguous",incomplete:"libraryIncomplete"};
+    output.textContent = t("libraryChecking");
+    const result = await api("/system/library/check","POST",{repair:data.has("repair")});
+    const labels = {moved:"libraryMoved",missing:"libraryMissing",restored:"libraryRestored",ambiguous:"libraryAmbiguous",incomplete:"libraryIncomplete",repairing:"libraryRepairing"};
     output.textContent = Object.entries(labels).filter(([key])=>result[key])
       .map(([key,label])=>`${result[key]} ${t(label)}`).join(" · ") || t("libraryCheckEmpty");
     await refresh();
@@ -1798,8 +1872,8 @@ function prefs(values,local,{single=false,inherited={},inheritLabel=t("inherit")
     quality_fallback:[["ask","resolutionAsk"],["below","resolutionBelow"],["above","resolutionAbove"]].map(([k,label])=>[k,t(label)])
   };
   if (single) { delete choices.shorts;delete choices.lives; }
-  // Only the global preferences choose what happens when a resolution is missing.
-  if (single||local) delete choices.quality_fallback;
+  // Channels have no rule of their own; a single download can pick one, starting from the global preference.
+  if (local&&!single) delete choices.quality_fallback;
   const numericField=(key,label,placeholder,help)=>`<label>${t(label)}<input type="number" min="0" max="1000000" step="1"
     name="pref_${key}" value="${esc(local?(values[key]??""):(values[key]||""))}" placeholder="${esc(placeholder)}"><small class="note">${help}</small></label>`;
   const durationDefault=local?`${inheritLabel} · ${inherited.max_duration?`${inherited.max_duration} min`:t("noLimit")}`:t("noLimit");
@@ -1807,8 +1881,11 @@ function prefs(values,local,{single=false,inherited={},inheritLabel=t("inherit")
     (local?"":numericField("auto_delete_days","autoDeleteDays",t("never"),t("autoDeleteHelp"))+
       numericField("new_badge_days","newBadgeDays",t("untilOpened"),t("newBadgeHelp")));
   return `<div class="cols prefs-grid">${Object.entries(choices).map(([key,items])=>{
-    const inheritedChoice = items.find(([value])=>value===String(inherited[key]))?.[1];
-    const inheritedOption = inheritedChoice ? `${inheritLabel} · ${inheritedChoice}` : inheritLabel;
+    const inheritedChoice = items.find(([value])=>value===String((key==="quality_fallback"?state.settings:inherited)[key]))?.[1];
+    const baseLabel = key==="quality_fallback" ? t("inherit") : inheritLabel;
+    const inheritedOption = inheritedChoice ? `${baseLabel} · ${inheritedChoice}` : baseLabel;
+    // The per-download rule is sent apart from the capture preferences.
+    if (key==="quality_fallback"&&single) return select("quality_fallback",t("qualityFallbackLabel"),[["",inheritedOption],...items],"");
     return select(`pref_${key}`,t(key==="auto_subtitles"?"autoSub":key==="quality_fallback"?"qualityFallbackLabel":key),
       local?[["",inheritedOption],...items]:items,String(values[key]??""));
   }).join("")}${numericFields}</div>${single?`<small class="note">${t("resolutionHelp")}</small>`:
@@ -1917,7 +1994,7 @@ function downloadByLink() {
     <section id="playlist-preview" class="playlist-preview" aria-live="polite" hidden></section>`,"addLink",async data=>{
       const url=data.get("url"), target=data.get("channel"), overrides=readPrefs(data);
       if (data.get("linkKind")!=="playlist") {
-        const {queued} = await api("/downloads","POST",{url,channel:target,overrides});
+        const {queued} = await api("/downloads","POST",{url,channel:target,overrides,quality_fallback:data.get("quality_fallback")||null});
         return finish(t(queued?"queued":"saved"));
       }
       // The first press lists the playlist; the second one downloads only what is missing.
@@ -1927,7 +2004,7 @@ function downloadByLink() {
         return paintPreview(preview);
       }
       const result = await api("/playlist-downloads","POST",{url,channel:target,overrides,
-        quality_fallback:data.get("qualityFallback")||state.settings.quality_fallback||"ask"});
+        quality_fallback:data.get("quality_fallback")||null});
       await finish([fill(result.created?"playlistCreated":"playlistUpdated",{name:result.playlist.name}),
         result.queued?`${result.queued} ${t("queued")}`:t("playlistNothingMissing"),
         result.blocked?`${t("blockedDownloads")} · ${result.blocked}`:""].filter(Boolean).join(" · "));
@@ -1947,27 +2024,14 @@ function downloadByLink() {
       <p class="note">${esc(fill("playlistSummary",{total:data.total,present:data.ready+data.queued,missing:data.missing}))}
         ${data.removed?` · ${esc(fill("playlistRemovedCount",{count:data.removed}))}`:""}</p>
       ${data.playlist?`<p class="note">${esc(fill("playlistLinked",{name:data.playlist.name}))}</p>`:""}
-      <ol class="playlist-preview-list"></ol><div class="playlist-resolutions"></div>`;
+      <ol class="playlist-preview-list"></ol>`;
     paintResolutions(data);
   }
-  // The queue finds which videos lack the resolution when it downloads them; the rule chosen here applies to all.
-  const requestedQuality = () => String(form.elements.pref_quality?.value
-    || {...state.settings,...channelOf(form.elements.channel.value)?.overrides}.quality);
-  const fallbackChoice = () => form.querySelector('[name="qualityFallback"]:checked')?.value || state.settings.quality_fallback || "ask";
   function paintResolutions(data) {
     if (preview!==data) return;
-    const box=get("playlist-preview"), requested=requestedQuality(), choice=fallbackChoice();
-    box.querySelector(".playlist-preview-list").innerHTML=data.entries.map(entry=>
+    get("playlist-preview").querySelector(".playlist-preview-list").innerHTML=data.entries.map(entry=>
       `<li class="${entry.state}"><span>${esc(entry.title)}</span><small>${entry.duration?`${duration(entry.duration)} · `:""}${t(stateLabel[entry.state])}</small></li>`).join("");
-    box.querySelector(".playlist-resolutions").innerHTML=/^\d+$/.test(requested)&&data.missing
-      ? `<fieldset class="resolution-fallback"><legend>${esc(fill("playlistResolutionRule",{quality:requested}))}</legend>
-        ${[["below","resolutionBelow"],["above","resolutionAbove"],["ask","resolutionAsk"]].map(([value,label])=>
-          `<label class="check"><input type="radio" name="qualityFallback" value="${value}" ${value===choice?"checked":""}>${t(label)}</label>`).join("")}</fieldset>`
-      : "";
   }
-  form.addEventListener("change", event => {
-    if (preview && (event.target.name==="pref_quality"||event.target.name==="channel")) paintResolutions(preview);
-  });
   const changeKind = () => {
     const playlist = kind()==="playlist";
     get("link-kind-note").textContent = t(playlist?"linkPlaylistNote":"linkVideoNote");
@@ -1997,8 +2061,20 @@ function editRetry(item) {
     <fieldset class="capture-options"><legend>${t("videoOptions")}</legend>
       <p class="note">${t("videoOptionsNote")}</p>${videoCaptureFields(item.channel_id,item.capture_overrides)}${resolutionNotes}
     </fieldset>`,"retry",async data=>{
-      await api(`/videos/${item.id}/retry`,"POST",{overrides:readPrefs(data)});
+      await api(`/videos/${item.id}/retry`,"POST",{overrides:readPrefs(data),quality_fallback:data.get("quality_fallback")||null});
       await finish(t("queuedState"));
+    });
+  resolutionPicker(get("simple"),()=>item.channel_id,()=>watchUrl(item.id),item.capture_overrides?.quality||"").check();
+}
+function redownloadWithOptions(item) {
+  if (!item || item.state!=="ready") return;
+  simple("redownloadOptions",`<strong class="wrap">${esc(item.title)}</strong>
+    <p class="note">${t("redownloadOptionsNote")}</p>
+    <fieldset class="capture-options"><legend>${t("videoOptions")}</legend>
+      ${videoCaptureFields(item.channel_id,item.capture_overrides||{})}${resolutionNotes}
+    </fieldset>`,"redownload",async data=>{
+      await api(`/videos/${item.id}/redownload`,"POST",{overrides:readPrefs(data),quality_fallback:data.get("quality_fallback")||null});
+      await finish(t("redownloadQueued"));
     });
   resolutionPicker(get("simple"),()=>item.channel_id,()=>watchUrl(item.id),item.capture_overrides?.quality||"").check();
 }
@@ -2151,6 +2227,7 @@ function openCatalog(source,channel,playlist=null) {
     <div class="dialog-actions catalog-actions">
       <div id="catalog-resolution" class="catalog-resolution" hidden>
         <label id="catalog-quality-pick" hidden>${t("selectedResolution")}<select id="catalog-quality" name="catalog_quality"></select></label>
+        ${select("quality_fallback",t("qualityFallbackLabel"),[["",`${t("inherit")} · ${t({ask:"resolutionAsk",below:"resolutionBelow",above:"resolutionAbove"}[state.settings.quality_fallback]||"resolutionAsk")}`],["ask",t("resolutionAsk")],["below",t("resolutionBelow")],["above",t("resolutionAbove")]],"")}
         <progress id="catalog-progress" class="resolution-progress" hidden aria-label="${esc(t("checkingResolutions"))}"></progress>${resolutionNotes}</div>
       <span class="count" id="selection"></span><button type="submit" class="accent" id="catalog-submit">${t(channel?"queueSelection":"saveChannel")}</button></div></form>`,"catalog-dialog");
   const session = {source,channel,picks:new Set(),limit:60,last:"",seq:0,pending:true,busy:false,selectable:0,total:0,
@@ -2225,7 +2302,7 @@ function openCatalog(source,channel,playlist=null) {
     try {
       const selected = [...session.picks];
       const quality = data.get("catalog_quality");
-      const captured = quality ? {capture_overrides:{quality}} : {};
+      const captured = {...(quality ? {capture_overrides:{quality}} : {}), ...(data.get("quality_fallback") ? {quality_fallback:data.get("quality_fallback")} : {})};
       const result = channel ? await api(`/channels/${channel.id}/queue`,"POST",{selected,...captured}) :
         await api("/channels","POST",{source,selected,...captured,name:data.get("name"),overrides:readPrefs(data),
           auto:data.has("auto"),title_filter:data.get("title_filter")});
@@ -2431,7 +2508,6 @@ function watch(item, initialJobs=[], autoplay=false) {
                       <span class="menu-icon">${icon("speed")}</span><span class="menu-label">${t("playbackSpeed")}</span><span class="menu-value" id="playback-speed-value">${speedSummary(playbackRate)}</span><span class="menu-chevron">${icon("chevronRight")}</span></button>
                     <div class="menu-row menu-static" id="quality-row" hidden>
                       <span class="menu-icon">${icon("quality")}</span><span class="menu-label">${t("qualityLabel")}</span><span class="menu-value" id="quality-value"></span></div>
-                    <p id="quality-note" class="menu-note" hidden></p>
                     <button type="button" class="menu-row" data-menu-open="tracks" role="menuitem">
                       <span class="menu-icon">${icon("download")}</span><span class="menu-label">${t("moreLanguages")}</span><span class="menu-value menu-alert" id="tracks-value"></span><span class="menu-chevron">${icon("chevronRight")}</span></button>
                     <button type="button" class="menu-row" data-menu-open="shortcuts" role="menuitem">
@@ -2777,9 +2853,6 @@ function watch(item, initialJobs=[], autoplay=false) {
     qualityBadge.hidden=!quality;
     get("quality-row").hidden=!resolution;
     get("quality-value").textContent=resolution?`${resolution}p${quality?` ${quality}`:""}`:"";
-    const qualityNote=get("quality-note");
-    qualityNote.textContent=qualityShortfall(video);
-    qualityNote.hidden=!qualityNote.textContent;
     const tracksValue=get("tracks-value");
     tracksValue.textContent=failed?"!":"";
     tracksValue.title=failed?t("trackAttention"):"";
@@ -3064,7 +3137,9 @@ function organize(item) {
     ${!watchPath()?btn("selectVideo",t(selectedVideos.has(item.id)?"deselectVideo":"selectVideo"),"list","",item.id):""}
     ${btn("markWatched",t(item.watched?"markUnwatched":"markWatched"),"eye","",item.id)}
     ${btn("ignoreVideo",t(item.ignored?"unignoreVideo":"ignoreVideo"),"eyeOff","",item.id)}
-    </div><form id="move">${select("channel",t("move"),[...channels(t("unfiled")),["__new__",t("createChannelOption")]],item.channel_id||"")}
+    ${item.state==="ready"?btn("redownloadOptions",t("redownloadOptions"),"download","",item.id):""}
+    </div>${!watchPath()&&orderable(scope)&&sortFor(scope)==="manual"&&item.state==="ready"?`<div class="organize-order" role="group" aria-label="${t("orderPosition")}"><span>${t("orderPosition")}</span>
+    ${[["start","orderStart"],["up","orderUp"],["down","orderDown"],["end","orderEnd"]].map(([to,label])=>btn("moveOrder",t(label),"","",`${to}:${item.id}`)).join("")}</div>`:""}<form id="move">${select("channel",t("move"),[...channels(t("unfiled")),["__new__",t("createChannelOption")]],item.channel_id||"")}
     <button>${t("moveAction")}</button></form>
     <form id="add-to">${select("playlist",t("addTo"),[["",t("choosePlaylist")],...state.playlists.map(p=>[p.id,p.name]),["__new__",t("createPlaylistOption")]],"")}<button>${t("addAction")}</button></form>
     <div class="organize-footer">
@@ -3185,6 +3260,11 @@ async function act(action,value) {
         if (libraryFilters.has(value)) libraryFilters.delete(value);else libraryFilters.add(value);
       }
       page=1;rememberLibrary();await loadLibrary();break;
+    case "moveOrder": {
+      const split=value.indexOf(":");
+      await api("/order","POST",{scope,video_id:value.slice(split+1),to:value.slice(0,split)});
+      await refresh();break;
+    }
     case "markWatched":
       await api(`/videos/${value}/watched`,"POST",{watched:!item.watched});
       item.watched=!item.watched;selectedVideos.delete(value);closeSelectionMenu();if(modal.open)modal.close();await refresh();break;
@@ -3277,6 +3357,7 @@ async function act(action,value) {
       changeResolution(waiting,scope==="downloads");break;
     }
     case "chooseResolution": if (item) changeResolution([item]);break;
+    case "redownloadOptions": closeSelectionMenu();redownloadWithOptions(item);break;
     case "clearSelection": selectedVideos.clear();updateSelection();break;
     case "selectionMenu": {
       const anchor=get("library").querySelector(`[data-action="selectionMenu"][data-value="${CSS.escape(value)}"]`);

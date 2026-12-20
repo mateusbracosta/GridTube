@@ -39,9 +39,10 @@ class LibraryCheckTests(unittest.TestCase):
         self.m3u = self.archive.playlist_directory / f"Saved [{self.playlist}]" / "playlist.m3u8"
 
     def check(self):
-        response = self.client.post("/api/system/library/check", json={})
+        # These fixtures are not real media; their integrity is covered in test_download_options.
+        response = self.client.post("/api/system/library/check", json={"repair": False})
         self.assertEqual(response.status_code, 200, response.json)
-        return response.json
+        return {key: value for key, value in response.json.items() if key not in {"incomplete", "repairing"}}
 
     def add_channel(self, name):
         with self.archive.db() as db:

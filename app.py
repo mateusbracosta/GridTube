@@ -108,6 +108,12 @@ def publication_order(value):
         raise ValueError("invalid_sort")
     return PUBLICATION_ORDER if value == "newest" else PUBLICATION_ORDER.replace("DESC", "ASC")
 
+
+# Manual order of a playlist or channel page: positioned videos first, then the rest, newest first. Takes the scope twice.
+MANUAL_POSITION = "(SELECT o.position FROM video_order o WHERE o.scope=? AND o.video_id=video.id)"
+MANUAL_ORDER = f"{MANUAL_POSITION} IS NULL,{MANUAL_POSITION},{PUBLICATION_ORDER}"
+ORDER_SCOPE = re.compile(r"(playlist|channel):[^\s]{1,200}\Z")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), prefs TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS watch_time (day TEXT PRIMARY KEY,
@@ -214,6 +220,16 @@ CREATE INDEX IF NOT EXISTS video_state ON video(state,created);
 CREATE INDEX IF NOT EXISTS video_channel_recent ON video(state,channel_id,created);
 CREATE INDEX IF NOT EXISTS video_resume ON video(state,watched_at) WHERE position>0;
 CREATE INDEX IF NOT EXISTS entry_order ON entry(source,ordinal);
+CREATE TABLE IF NOT EXISTS video_order (
+    scope TEXT NOT NULL, video_id TEXT NOT NULL REFERENCES video(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, PRIMARY KEY(scope, video_id)
+);
+CREATE TRIGGER IF NOT EXISTS video_order_playlist_gone AFTER DELETE ON playlist
+    BEGIN DELETE FROM video_order WHERE scope='playlist:'||old.id; END;
+CREATE TRIGGER IF NOT EXISTS video_order_channel_gone AFTER DELETE ON channel
+    BEGIN DELETE FROM video_order WHERE scope='channel:'||old.id; END;
+CREATE TRIGGER IF NOT EXISTS video_order_item_gone AFTER DELETE ON playlist_item
+    BEGIN DELETE FROM video_order WHERE scope='playlist:'||old.playlist_id AND video_id=old.video_id; END;
 """
 SCHEMA += f"""
 CREATE INDEX IF NOT EXISTS video_publication ON video(state,{PUBLICATION_DATE} DESC,created DESC,id DESC);
@@ -255,6 +271,16 @@ def preferences(data, partial=False):
             raise ValueError("invalid_preferences")
         values[key] = value
     return values if partial else {**DEFAULTS, **values}
+
+
+def fallback_choice(data):
+    """The missing-resolution rule chosen for one download; None keeps the global preference."""
+    value = data.get("quality_fallback")
+    if value in (None, ""):
+        return None
+    if value not in CHOICES["quality_fallback"]:
+        raise ValueError("invalid_resolution_choice")
+    return value
 
 
 def capture_preferences(data):
@@ -475,10 +501,101 @@ class Archive:
     def defaults(self, db):
         return {**DEFAULTS, **json.loads(db.execute("SELECT prefs FROM settings").fetchone()["prefs"])}
 
-    def playlist_rows(self, db, playlist_id, sort="newest"):
+    def playlist_rows(self, db, playlist_id, sort=None):
+        scope = f"playlist:{playlist_id}"
+        if sort is None:
+            # Playlist files follow the order the owner arranged by hand, when there is one.
+            sort = "manual" if db.execute("SELECT 1 FROM video_order WHERE scope=? LIMIT 1", (scope,)).fetchone() else "newest"
+        if sort == "manual":
+            return db.execute(f"""SELECT video.id,video.folder,video.metadata FROM playlist_item p
+                JOIN video ON video.id=p.video_id WHERE p.playlist_id=? AND video.state='ready'
+                ORDER BY {MANUAL_ORDER}""", (playlist_id, scope, scope)).fetchall()
         return db.execute(f"""SELECT video.id,video.folder,video.metadata FROM playlist_item p
             JOIN video ON video.id=p.video_id WHERE p.playlist_id=? AND video.state='ready'
             ORDER BY {publication_order(sort)}""", (playlist_id,)).fetchall()
+
+    def library_summary(self):
+        """What the archive holds: counts from the catalog and the space its files take on disk."""
+        with self.db() as db:
+            summary = dict(db.execute("""SELECT
+                COUNT(CASE WHEN state='ready' THEN 1 END) AS videos,
+                COUNT(CASE WHEN state='ready' AND kind='shorts' THEN 1 END) AS shorts,
+                COUNT(CASE WHEN state='ready' AND kind='streams' THEN 1 END) AS streams,
+                COALESCE(SUM(CASE WHEN state='ready' AND json_type(metadata,'$.duration') IN ('integer','real')
+                    THEN json_extract(metadata,'$.duration') END),0) AS duration,
+                COUNT(CASE WHEN state='ready' AND watched=1 THEN 1 END) AS watched,
+                COUNT(CASE WHEN state IN ('queued','running','cancelling') THEN 1 END) AS queued,
+                COUNT(CASE WHEN state='failed' THEN 1 END) AS failed FROM video""").fetchone())
+            summary["channels"] = db.execute("SELECT count(*) FROM channel").fetchone()[0]
+            summary["playlists"] = db.execute("SELECT count(*) FROM playlist").fetchone()[0]
+        # Walking a large archive is slow on small boards, so the size is reused for a few minutes.
+        cached = getattr(self, "_storage_summary", None)
+        if not cached or time.monotonic() - cached[0] > 300:
+            size = files = 0
+            pending = [self.library]
+            while pending:
+                try:
+                    with os.scandir(pending.pop()) as entries:
+                        for entry in entries:
+                            try:
+                                if entry.is_dir(follow_symlinks=False):
+                                    pending.append(entry.path)
+                                elif entry.is_file(follow_symlinks=False):
+                                    size += entry.stat(follow_symlinks=False).st_size
+                                    files += 1
+                            except OSError:
+                                continue
+                except OSError:
+                    continue
+            try:
+                free = shutil.disk_usage(self.library).free
+            except OSError:
+                free = None
+            cached = self._storage_summary = (time.monotonic(), {"bytes": size, "files": files, "free_bytes": free})
+        return {**summary, **cached[1]}
+
+    @staticmethod
+    def scope_filter(scope):
+        """The SQL condition and parameters selecting the videos shown on a playlist or channel page."""
+        kind, key = scope.split(":", 1)
+        if kind == "playlist":
+            return "id IN (SELECT video_id FROM playlist_item WHERE playlist_id=?)", [key]
+        # Loose videos from this YouTube channel appear on its page too; they stay in Unfiled.
+        return """(channel_id=? OR (channel_id IS NULL AND json_extract(metadata,'$.source_channel_url')
+                IN (SELECT source FROM channel WHERE id=? AND source IS NOT NULL)))""", [key, key]
+
+    def move_in_order(self, scope, video_id, before=None, after=None, to=None):
+        """Place a video before or after another one, one step up or down, or at the start or end,
+        in the manual order of a playlist or channel."""
+        if not isinstance(scope, str) or not ORDER_SCOPE.fullmatch(scope) or not isinstance(video_id, str):
+            raise ValueError("invalid_order")
+        targets = [value for value in (before, after, to) if value is not None]
+        if len(targets) != 1 or not isinstance(targets[0], str) or to not in {None, "start", "end", "up", "down"}:
+            raise ValueError("invalid_order")
+        anchor = before if before is not None else after
+        kind, key = scope.split(":", 1)
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute(f"SELECT 1 FROM {kind} WHERE id=?", (key,)).fetchone():
+                abort(404)
+            where, params = self.scope_filter(scope)
+            ids = [row["id"] for row in db.execute(
+                f"SELECT id FROM video WHERE {where} AND state NOT IN ('removed') ORDER BY {MANUAL_ORDER}",
+                (*params, scope, scope))]
+            if video_id not in ids or anchor == video_id or (anchor is not None and anchor not in ids):
+                raise ValueError("invalid_order")
+            current = ids.index(video_id)
+            ids.remove(video_id)
+            index = {"start": 0, "end": len(ids), "up": max(current - 1, 0), "down": min(current + 1, len(ids))}.get(to)
+            if index is None:
+                index = ids.index(anchor) + (after is not None)
+            ids.insert(index, video_id)
+            db.execute("DELETE FROM video_order WHERE scope=?", (scope,))
+            db.executemany("INSERT INTO video_order(scope,video_id,position) VALUES (?,?,?)",
+                           [(scope, value, number) for number, value in enumerate(ids, 1)])
+        if kind == "playlist":
+            self.refresh_playlist_files([key])
+        return ids.index(video_id) + 1
 
     @staticmethod
     def playlist_asset(bundle, filename):
@@ -526,6 +643,8 @@ class Archive:
         self.refresh_playlist_files(ids)
 
     def export_playlist(self, playlist_id, sort="newest"):
+        if sort not in {"newest", "oldest", "manual"}:
+            raise ValueError("invalid_sort")
         with self.files_lock, self.db() as db:
             if self.pending_maintenance.exists():
                 raise ValueError("maintenance_pending")
@@ -972,7 +1091,7 @@ class Archive:
         names = {"ready": "ready", "queued": "queued", "running": "queued", "cancelling": "queued", "removed": "removed"}
         return {video["id"]: names.get(states.get(video["id"]), "missing") for video in videos}
 
-    def download_loose_playlist(self, playlist_id, channel_id, overrides, fallback="ask"):
+    def download_loose_playlist(self, playlist_id, channel_id, overrides, fallback=None):
         """Mirror a YouTube playlist as a GridTube playlist; only videos not in the library yet are downloaded."""
         listing = self.read_loose_playlist(playlist_id)
         source = LOOSE_PLAYLIST_SOURCE + playlist_id
@@ -984,7 +1103,7 @@ class Archive:
                 prefs = {**self.effective(db, channel), **overrides}
                 target, linked = self.mirror_playlist(db, source, playlist_id, listing["title"], listing["videos"],
                                                       channel, prefs, overrides, counts)
-                if fallback in {"ask", "below", "above"}:
+                if fallback:
                     self.set_resolution_fallback(db, counts.get("queued_ids", []), fallback)
                 name = db.execute("SELECT name FROM playlist WHERE id=?", (target,)).fetchone()["name"]
             self.refresh_playlist_files([target])
@@ -2089,8 +2208,8 @@ class Archive:
                     continue
         return matches
 
-    def reconcile_library(self):
-        counts = {"moved": 0, "missing": 0, "restored": 0, "ambiguous": 0, "incomplete": 0}
+    def reconcile_library(self, repair=False):
+        counts = {"moved": 0, "missing": 0, "restored": 0, "ambiguous": 0, "incomplete": 0, "repairing": 0}
         playlists = set()
         with self.files_lock:
             if self.pending_maintenance.exists():
@@ -2137,25 +2256,43 @@ class Archive:
             self.refresh_playlist_files(sorted(playlists))
         if changes:
             self.changed.set()
-        counts["incomplete"] = self.check_stream_lengths()
+        damaged = self.check_stream_lengths()
+        counts["incomplete"] = len(damaged)
+        if repair:
+            # Each damaged video is downloaded again; its current copy stays until the new one is ready.
+            for video_id in damaged:
+                try:
+                    self.redownload(video_id)
+                    counts["repairing"] += 1
+                except (ValueError, HTTPException):
+                    continue
         return counts
 
     def check_stream_lengths(self):
-        """Flag ready videos whose audio or picture ends before the video does, so they can be downloaded again."""
+        """Flag ready videos that did not download or join correctly: a file that cannot be read, a missing picture
+        or sound, or a stream that ends before the video does. Returns the ids of the damaged videos."""
         with self.db() as db:
             rows = db.execute("SELECT id,folder,metadata FROM video WHERE state='ready'").fetchall()
-        found = 0
+        found = []
+        # Without ffprobe nothing can be read; that says nothing about the files.
+        probing = shutil.which("ffprobe") is not None
         for row in rows:
             try:
                 metadata = json.loads(row["metadata"])
                 path = self.playlist_asset(self.video_bundle(row), metadata["filename"])
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):
                 continue
+            if not probing or not path.is_file():
+                continue
+            kinds = collector.stream_kinds(path)
             durations = collector.stream_durations(path)
             listed = metadata.get("duration")
             expected = max([*durations.values(), *([listed] if isinstance(listed, (int, float)) else [])], default=0)
-            damaged = bool(collector.short_streams(durations, expected)) and metadata.get("media_incomplete") != "source"
-            found += damaged
+            # An unreadable file, or one where the picture and sound were not joined, counts as damaged too.
+            broken = kinds is None or not {"video", "audio"} <= kinds
+            damaged = (broken or bool(collector.short_streams(durations, expected))) and metadata.get("media_incomplete") != "source"
+            if damaged:
+                found.append(row["id"])
             if damaged == (metadata.get("media_incomplete") == "download"):
                 continue
             with self.db() as db:
@@ -2171,8 +2308,9 @@ class Archive:
                 db.execute("UPDATE video SET metadata=? WHERE id=?", (encode(updated), row["id"]))
         return found
 
-    def redownload(self, video_id):
-        """Capture a ready video again; the current files stay playable on disk until the new copy is published."""
+    def redownload(self, video_id, overrides=None, fallback=None):
+        """Capture a ready video again, optionally with other options; the current files stay playable on disk
+        until the new copy is published."""
         with self.files_lock, self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM video WHERE id=? AND state='ready'", (video_id,)).fetchone()
@@ -2182,8 +2320,13 @@ class Archive:
                 raise ValueError("playback_busy")
             metadata = json.loads(row["metadata"])
             metadata["redownloading"] = True
+            if overrides is None:
+                overrides = json.loads(row["capture_overrides"])
+            prefs = {**self.effective(db, self.channel(db, row["channel_id"])), **overrides}
             db.execute("""UPDATE video SET state='queued',percent=0,error=NULL,progress_phase=NULL,progress_estimated=0,
-                metadata=? WHERE id=?""", (encode(metadata), video_id))
+                metadata=?,prefs=?,capture_overrides=? WHERE id=?""", (encode(metadata), encode(prefs), encode(overrides), video_id))
+            if fallback:
+                self.set_resolution_fallback(db, [video_id], fallback)
             # Extra tracks live in the old folder, so they are fetched again for the new copy.
             db.execute("""UPDATE track_job SET state='queued',resolved=NULL,error=NULL,retry_at=0,attempts=0
                 WHERE video_id=? AND state='ready'""", (video_id,))
@@ -2608,8 +2751,8 @@ def library_video(row, db, profiles=None, summary=False, new_badge_days=None):
         profile = profiles[source]
         if profile:
             meta["source_profile"] = {"name": profile.get("name")} if summary else profile
+    meta["capture_overrides"] = json.loads(row["capture_overrides"])
     if row["state"] != "ready":
-        meta["capture_overrides"] = json.loads(row["capture_overrides"])
         meta["requested_quality"] = json.loads(row["prefs"]).get("quality")
         if row["state"] in {"queued", "running", "failed", "cancelling"}:
             meta["preview_thumbnail"] = f"https://i.ytimg.com/vi/{row['id']}/hqdefault.jpg"
@@ -2773,7 +2916,10 @@ def create_app(data=None, root=None, workers=True):
                              LEFT JOIN playlist_style s ON p.id=s.id LEFT JOIN playlist_link l ON l.playlist_id=p.id
                              ORDER BY p.name COLLATE NOCASE""")]
             counts = dict(db.execute("SELECT state,count(*) FROM video GROUP BY state"))
-            return jsonify(settings=archive.defaults(db), channels=channels, playlists=playlists, counts=counts)
+            # Pages arranged by hand open in that order on every device.
+            ordered = [row[0] for row in db.execute("SELECT DISTINCT scope FROM video_order")]
+            return jsonify(settings=archive.defaults(db), channels=channels, playlists=playlists, counts=counts,
+                           manual_order=ordered)
 
     @app.get("/api/statistics")
     def statistics():
@@ -2909,6 +3055,10 @@ def create_app(data=None, root=None, workers=True):
                        ("on" if enabled else "off",))
         return jsonify(enabled=enabled)
 
+    @app.get("/api/statistics/library")
+    def library_statistics():
+        return jsonify(archive.library_summary())
+
     @app.get("/api/statistics/insights")
     def statistics_insights():
         with archive.db() as db:
@@ -2963,9 +3113,11 @@ def create_app(data=None, root=None, workers=True):
 
     @app.post("/api/system/library/check")
     def check_library():
-        local_change()
+        repair = local_change().get("repair", False)
+        if type(repair) is not bool:
+            raise ValueError("invalid_preferences")
         try:
-            return jsonify(archive.reconcile_library())
+            return jsonify(archive.reconcile_library(repair))
         except (OSError, KeyError, TypeError, RuntimeError):
             logging.exception("Could not check the archive files")
             return jsonify(error="library_check_failed"), 409
@@ -3236,6 +3388,7 @@ def create_app(data=None, root=None, workers=True):
         if not valid_selection(selected):
             raise ValueError("invalid_selection")
         captured = capture_preferences(data.get("capture_overrides", {}))
+        fallback = fallback_choice(data)
         with archive.files_lock, archive.db() as db:
             scan = db.execute("SELECT * FROM scan WHERE source=?", (source,)).fetchone() if source else None
             name = label(data.get("name") or (scan["name"] if scan else None))
@@ -3263,6 +3416,7 @@ def create_app(data=None, root=None, workers=True):
                            (channel["id"], checked_description(data["description"])))
             prefs = archive.effective(db, channel)
             queued = blocked = 0
+            added = []
             for item in dict.fromkeys(selected):
                 entry = db.execute("SELECT * FROM entry WHERE source=? AND id=?", (source, item)).fetchone()
                 if entry is None:
@@ -3270,7 +3424,11 @@ def create_app(data=None, root=None, workers=True):
                 if not collector.capture_allowed(entry["kind"], prefs, entry["duration"]):
                     blocked += 1
                     continue
-                queued += archive.enqueue(db, entry, channel, {**prefs, **captured}, captured)
+                if archive.enqueue(db, entry, channel, {**prefs, **captured}, captured):
+                    queued += 1
+                    added.append(item)
+            if fallback:
+                archive.set_resolution_fallback(db, added, fallback)
         archive.changed.set()
         return jsonify(id=channel["id"], queued=queued, blocked=blocked), 201
 
@@ -3378,10 +3536,12 @@ def create_app(data=None, root=None, workers=True):
         if not valid_selection(selected):
             raise ValueError("invalid_selection")
         captured = capture_preferences(data.get("capture_overrides", {}))
+        fallback = fallback_choice(data)
         with archive.files_lock, archive.db() as db:
             channel = archive.channel(db, channel_id)
             prefs = archive.effective(db, channel)
             count = blocked = 0
+            added = []
             for item in dict.fromkeys(selected):
                 entry = db.execute("SELECT * FROM entry WHERE source=? AND id=?", (channel["source"], item)).fetchone()
                 if not entry:
@@ -3389,7 +3549,11 @@ def create_app(data=None, root=None, workers=True):
                 if not collector.capture_allowed(entry["kind"], prefs, entry["duration"]):
                     blocked += 1
                     continue
-                count += archive.enqueue(db, entry, channel, {**prefs, **captured}, captured)
+                if archive.enqueue(db, entry, channel, {**prefs, **captured}, captured):
+                    count += 1
+                    added.append(item)
+            if fallback:
+                archive.set_resolution_fallback(db, added, fallback)
         archive.changed.set()
         return jsonify(queued=count, blocked=blocked)
 
@@ -3443,6 +3607,7 @@ def create_app(data=None, root=None, workers=True):
         data = body()
         url, video_id = collector.youtube_url(data.get("url"), "video")
         overrides = capture_preferences(data.get("overrides", {}))
+        fallback = fallback_choice(data)
         kind = "shorts" if "/shorts/" in url else "streams" if "/live/" in data.get("url", "") else "videos"
         with archive.files_lock, archive.db() as db:
             channel = archive.channel(db, data.get("channel"))
@@ -3464,6 +3629,8 @@ def create_app(data=None, root=None, workers=True):
                                      encode(overrides), video_id)).rowcount
                 if not queued and db.execute("SELECT 1 FROM video WHERE id=? AND state='removed'", (video_id,)).fetchone():
                     return jsonify(error="restore_removed_first"), 409
+            if queued and fallback:
+                archive.set_resolution_fallback(db, [video_id], fallback)
         archive.changed.set()
         if workers and queued:
             archive.titles.submit(archive.lookup_download_title, video_id)
@@ -3488,10 +3655,7 @@ def create_app(data=None, root=None, workers=True):
         data = body()
         playlist_id = collector.playlist_link(data.get("url"))
         overrides = capture_preferences(data.get("overrides", {}))
-        fallback = data.get("quality_fallback", "ask")
-        if fallback not in {"ask", "below", "above"}:
-            raise ValueError("invalid_resolution_choice")
-        return jsonify(archive.download_loose_playlist(playlist_id, data.get("channel"), overrides, fallback))
+        return jsonify(archive.download_loose_playlist(playlist_id, data.get("channel"), overrides, fallback_choice(data)))
 
     @app.post("/api/queue/pause")
     def pause_queue():
@@ -3515,6 +3679,12 @@ def create_app(data=None, root=None, workers=True):
     def cancel_download(video_id):
         local_change()
         return jsonify(cancelling=archive.cancel_download(video_id))
+
+    @app.post("/api/order")
+    def move_in_order():
+        data = local_change()
+        return jsonify(position=archive.move_in_order(data.get("scope"), data.get("video_id"), data.get("before"),
+                                                      data.get("after"), data.get("to")))
 
     @app.get("/api/videos")
     def videos():
@@ -3548,7 +3718,13 @@ def create_app(data=None, root=None, workers=True):
         for excluded_kind in sorted(excluded):
             where += " AND kind<>?"
             params.append(excluded_kind)
-        order = publication_order(request.args.get("sort", "newest"))
+        sort = request.args.get("sort", "newest")
+        order_params = []
+        if sort == "manual" and ORDER_SCOPE.fullmatch(scope) and state != "jobs":
+            order, order_params = MANUAL_ORDER, [scope, scope]
+        else:
+            # Manual order belongs to a playlist or channel page; elsewhere the newest come first.
+            order = publication_order("newest" if sort == "manual" else sort)
         if state == "jobs":
             order = "created DESC,rowid DESC"
         if "unwatched" in filters:
@@ -3609,7 +3785,7 @@ def create_app(data=None, root=None, workers=True):
                     params.append(timestamp() - badge_days * 86400)
             total = db.execute(f"SELECT count(*) FROM video WHERE {where}", params).fetchone()[0]
             rows = db.execute(f"SELECT * FROM video WHERE {where} ORDER BY {order} LIMIT 60 OFFSET ?",
-                              (*params, 60 * (page - 1)))
+                              (*params, *order_params, 60 * (page - 1)))
             profiles = {}
             videos = [library_video(row, db, profiles, summary, badge_days) for row in rows]
             if state == "jobs":
@@ -3741,6 +3917,9 @@ def create_app(data=None, root=None, workers=True):
             if row["state"] == "removed" and archive.archived_picture_exists(row):
                 raise ValueError("external_media_returned")
             archive.requeue_video(db, row, capture_preferences(data["overrides"]) if "overrides" in data else None)
+            fallback = fallback_choice(data)
+            if fallback:
+                archive.set_resolution_fallback(db, [video_id], fallback)
         archive.changed.set()
         if workers and row["title"] in {row["url"], row["id"]}:
             archive.titles.submit(archive.lookup_download_title, video_id)
@@ -3748,10 +3927,11 @@ def create_app(data=None, root=None, workers=True):
 
     @app.post("/api/videos/<video_id>/redownload")
     def redownload(video_id):
-        local_change()
+        data = local_change()
         if not collector.VIDEO_ID.fullmatch(video_id):
             abort(404)
-        archive.redownload(video_id)
+        overrides = capture_preferences(data["overrides"]) if "overrides" in data else None
+        archive.redownload(video_id, overrides, fallback_choice(data))
         return jsonify(ok=True)
 
     @app.post("/api/videos/<video_id>/ignored")

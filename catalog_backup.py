@@ -5,9 +5,9 @@ from contextlib import closing
 
 FORMAT = {"format": "gridtube-catalog", "version": 1}
 # Tables added after the first backup format; older backups simply lack them.
-OPTIONAL_TABLES = {"channel_style", "playlist_style", "playlist_link", "watch_session", "app_option"}
+OPTIONAL_TABLES = {"channel_style", "playlist_style", "playlist_link", "watch_session", "app_option", "video_order"}
 TABLES = ("settings", "watch_time", "watch_video_day", "channel", "channel_description", "playlist", "channel_style", "playlist_style",
-          "playlist_link", "video", "playlist_item", "seen", "track_job", "watch_session", "app_option")
+          "playlist_link", "video", "playlist_item", "seen", "track_job", "watch_session", "app_option", "video_order")
 CACHE_TABLES = ("playlist_entry", "source_playlist", "entry", "scan", "channel_profile", "system_event")
 LINE_LIMIT = 1024 * 1024
 

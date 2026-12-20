@@ -32,6 +32,7 @@ async function run(){
         if(url==='/static/icon.svg')return send('image/svg+xml',fs.readFileSync('static/icon.svg'));
         if(url==='/favicon.ico')return send('image/x-icon',fs.readFileSync('static/favicon.ico'));
         if(url==='/api/state')return json({channels:[],playlists:[],counts:{ready:1},settings:{}});
+        if(url==='/api/statistics/library')return json({videos:12,shorts:2,streams:1,duration:5400,watched:3,queued:0,failed:0,channels:2,playlists:3,bytes:734003200,files:30,free_bytes:53687091200});
         if(url==='/api/statistics/insights')return json({longest_streak:4,days_watched:6,streak_days:[],by_hour:Array.from({length:24},(_,hour)=>hour===21?90:0),
           by_weekday:[0,90,0,0,0,0,0],top_channels:[{channel_id:'',name:'',seconds:90,videos:1}],rewatched:[{video_id:'fixture0001',title:'Fixture video',days:2}],
           sessions:1,average_completion:0.75,history_enabled:true});
@@ -76,7 +77,6 @@ async function run(){
     const controlLayout=await evaluate('({native:document.querySelector("#player").controls,left:[...document.querySelectorAll(".player-controls-left [id]")].map(node=>node.id),right:[...document.querySelector(".player-controls-right").children].map(node=>node.id),sizes:[...document.querySelectorAll(".player-controls-left button,.player-controls-right > button:not(.autoplay-control),#track-settings > summary")].map(node=>{const r=node.getBoundingClientRect();return [Math.round(r.width),Math.round(r.height)]}),bounds:{bar:document.querySelector(".watch-controls").getBoundingClientRect().toJSON(),left:document.querySelector(".player-controls-left").getBoundingClientRect().toJSON(),right:document.querySelector(".player-controls-right").getBoundingClientRect().toJSON(),seek:document.querySelector("#player-seek").getBoundingClientRect().toJSON()}})');
     assert.equal(controlLayout.native,false,'The player should use the aligned custom controls rather than browser-native controls');
     assert.equal(await evaluate('document.querySelector("#player-quality").textContent'),'FHD');
-    assert.equal(await evaluate('document.querySelector("#quality-note").hidden'),true,'No quality warning when the saved resolution meets the limit');
     assert.equal(await evaluate('document.querySelector("#player-quality").hidden'),false,'Quality badge should match saved resolution metadata');
     const badgePosition=await evaluate('({badge:document.querySelector("#player-quality").getBoundingClientRect().toJSON(),gear:document.querySelector("#track-settings svg").getBoundingClientRect().toJSON()})');
     assert.ok(badgePosition.badge.left<badgePosition.gear.right&&badgePosition.badge.right>badgePosition.gear.left&&badgePosition.badge.top<badgePosition.gear.bottom&&badgePosition.badge.bottom>badgePosition.gear.top,`Resolution badge should sit close against the settings gear: ${JSON.stringify(badgePosition)}`);
@@ -211,13 +211,17 @@ async function run(){
     await until(()=>watchedVideoRequests>=2,'Finishing playback did not update the existing watched-video record with completion');
     assert.ok(watchSeconds>=7,`Full playback should record the real played time, got ${watchSeconds} seconds`);
     await evaluate('document.querySelector("[data-action=scope][data-value=stats]").click()');
-    await until(()=>evaluate('document.querySelector(".watch-stat-grid")?.children.length===4'),'Statistics page did not render');
+    await until(()=>evaluate('document.querySelector(".watch-video-statistics .watch-stat-grid")?.children.length===4'),'Statistics page did not render');
     assert.equal(await evaluate('document.querySelectorAll(".watch-video-statistics .watch-stat-card").length'),4);
+    // Space under 1 GB shows in MB; the archive block lists videos, channels, playlists, length, space and free disk.
+    assert.equal(await evaluate('document.querySelectorAll(".archive-statistics .watch-stat-card").length'),6);
+    assert.match(await evaluate('document.querySelector(".archive-statistics").textContent'),/700 MB/);
+    assert.match(await evaluate('document.querySelector(".archive-statistics").textContent'),/50 GB/);
     assert.equal(await evaluate('document.querySelectorAll(".watch-normal-statistics .watch-stat-card").length'),4);
     assert.match(await evaluate('document.querySelector(".watch-normal-statistics .watch-stat-comparison").textContent'),/economizados/);
     assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-card strong").textContent'),'1 vídeo');
     assert.equal(await evaluate('document.querySelector(".watch-video-statistics .watch-stat-completed").textContent'),'1 completo');
-    const watchTimeLabel=await evaluate('document.querySelector(".watch-statistics:not(.watch-video-statistics) .watch-stat-card strong").textContent');
+    const watchTimeLabel=await evaluate('document.querySelector(".watch-statistics:not(.watch-video-statistics):not(.archive-statistics) .watch-stat-card strong").textContent');
     assert.ok(watchSeconds>0,`Playback time requests should store seconds, got ${watchSeconds}`);
     assert.notEqual(watchTimeLabel,'0 min','Watch time should not appear as zero after recorded playback');
     assert.ok(await evaluate('parseFloat(getComputedStyle(document.querySelector(".watch-video-statistics")).marginTop)>=24'),'Videos watched section should have spacing above it');

@@ -108,6 +108,20 @@ def stream_durations(path):
     return found
 
 
+def stream_kinds(path):
+    """The kinds of stream a media file holds (video, audio), or None when the file cannot be read."""
+    try:
+        output = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+                                          "-of", "json", str(path)], stderr=subprocess.DEVNULL, timeout=30)
+        streams = json.loads(output).get("streams")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not isinstance(streams, list):
+        return None
+    return {stream.get("codec_type") for stream in streams
+            if not (stream.get("disposition") or {}).get("attached_pic")} - {None}
+
+
 def short_streams(durations, expected):
     """Streams that end clearly before the expected length."""
     if not expected or expected <= 0:

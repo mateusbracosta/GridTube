@@ -388,10 +388,8 @@ async function run() {
     assert.equal(await evaluate('document.querySelector(".feed-filters [data-value=all]").getAttribute("aria-pressed")'),'true');
     assert.equal(await evaluate('document.querySelectorAll(".pending-card [data-action=watch]").length'),0);
     await until(()=>evaluate('[...document.querySelectorAll(".pending-card img")].every(img=>img.complete&&img.naturalWidth>0)'),'Pending thumbnails unavailable');
-    const qualityBadge=await evaluate('(()=>{const badge=document.querySelector("[data-video-id=ready000001] .quality-badge");return badge&&{text:badge.textContent,label:badge.getAttribute("aria-label"),height:badge.getBoundingClientRect().height}})()');
-    assert.deepEqual({text:qualityBadge?.text,label:qualityBadge?.label},{text:'360p · 480p ✕',label:'480p unavailable on YouTube; saved in 360p.'});
-    assert.ok(qualityBadge.height<=22,'Quality warning badge should stay compact');
-    assert.equal(await evaluate('document.querySelectorAll(".quality-badge").length'),1,'Only the capped video should carry the quality warning');
+    // A saved video shows no note about the resolution it was saved in.
+    assert.equal(await evaluate('document.querySelectorAll(".quality-badge").length'),0,'Saved videos should not carry a resolution warning');
     const cardScreenshot=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(os.tmpdir(),'gridtube-download-cards.png'),Buffer.from(cardScreenshot.data,'base64'));
     await click('[data-video-id=ready000001] [data-action=organize]');
