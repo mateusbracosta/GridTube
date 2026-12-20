@@ -27,6 +27,10 @@ svg{width:19px;height:19px;vertical-align:middle;flex:none}
 .nav button.active{background:#262626;border-color:#393939;font-weight:700}
 .nav button.active svg{color:var(--accent)}
 .nav button:hover{background:#262626}
+.nav button.sidebar-draggable{cursor:grab}
+.nav button.sidebar-draggable.dragging{opacity:.45}
+.nav button.sidebar-draggable.drop-before{box-shadow:inset 0 2px 0 var(--accent)}
+.nav button.sidebar-draggable.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
 .nav-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 5px 10px;color:var(--muted);font-size:12px;font-weight:700}
 .nav-head button{padding:3px 6px}
 .nav-add{display:grid;gap:5px;margin-top:auto}

@@ -141,11 +141,11 @@ CREATE TABLE IF NOT EXISTS channel (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, folder TEXT NOT NULL, source TEXT UNIQUE,
     overrides TEXT NOT NULL, auto INTEGER DEFAULT 0, next_sync INTEGER NOT NULL DEFAULT 0,
     baseline INTEGER NOT NULL DEFAULT 0, title_filter TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
-    listed INTEGER NOT NULL DEFAULT 1 CHECK(listed IN (0,1))
+    listed INTEGER NOT NULL DEFAULT 1 CHECK(listed IN (0,1)), ordinal INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS playlist (
     id TEXT PRIMARY KEY, name TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]'
+    description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', ordinal INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS channel_style (
     id TEXT PRIMARY KEY REFERENCES channel(id) ON DELETE CASCADE,
@@ -449,6 +449,10 @@ class Archive:
                 db.execute("UPDATE scan SET state='stale' WHERE state='ready'")
             if "cover" not in {row["name"] for row in db.execute("PRAGMA table_info(source_playlist)")}:
                 db.execute("ALTER TABLE source_playlist ADD COLUMN cover TEXT")
+            if "ordinal" not in {row["name"] for row in db.execute("PRAGMA table_info(channel)")}:
+                db.execute("ALTER TABLE channel ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0")
+            if "ordinal" not in {row["name"] for row in db.execute("PRAGMA table_info(playlist)")}:
+                db.execute("ALTER TABLE playlist ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0")
             db.execute("UPDATE scan SET playlists_state='idle' WHERE playlists_state='loading'")
             db.execute("UPDATE source_playlist SET state='idle' WHERE state='loading'")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(video)")}
@@ -899,11 +903,19 @@ class Archive:
             prefs["title_filter"] = channel["title_filter"]
         return prefs
 
+    def next_ordinal(self, db, table):
+        """Until something in the sidebar is dragged, a table stays name-sorted and a new entry joins at 0, like
+        the rest; once anything has been moved, a new one instead joins at the end of that arrangement."""
+        arranged = db.execute(f"SELECT 1 FROM {table} WHERE ordinal<>0 LIMIT 1").fetchone()
+        if not arranged:
+            return 0
+        return db.execute(f"SELECT COALESCE(MAX(ordinal),-1)+1 FROM {table}").fetchone()[0]
+
     def create_channel(self, db, name, source=None, overrides=None, auto=False, title_filter=""):
         channel_id = uuid.uuid4().hex[:10]
         folder = f"{collector.safe_name(name)} [{channel_id}]"
-        db.execute("INSERT INTO channel (id,name,folder,source,overrides,auto,title_filter) VALUES (?,?,?,?,?,?,?)",
-                   (channel_id, name, folder, source, encode(overrides or {}), int(auto), title_filter))
+        db.execute("INSERT INTO channel (id,name,folder,source,overrides,auto,title_filter,ordinal) VALUES (?,?,?,?,?,?,?,?)",
+                   (channel_id, name, folder, source, encode(overrides or {}), int(auto), title_filter, self.next_ordinal(db, "channel")))
         if source:
             # Playlists downloaded by link from this channel become its own as soon as it exists in the app.
             self.adopt_owned_playlists(db, source)
@@ -1150,7 +1162,8 @@ class Archive:
             target = linked["playlist_id"]
         else:
             target = uuid.uuid4().hex[:10]
-            db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')", (target, label(title[:100])))
+            db.execute("INSERT INTO playlist(id,name,description,tags,ordinal) VALUES (?,?,'','[]',?)",
+                       (target, label(title[:100]), self.next_ordinal(db, "playlist")))
             db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (target, source, key))
         # New captures join the playlist through the playlist_link trigger as soon as they are added.
         db.execute("DELETE FROM playlist_entry WHERE source=? AND playlist_id=?", (source, key))
@@ -1278,8 +1291,8 @@ class Archive:
                     self.adopt_loose_playlists(db, channel["source"], [youtube_id])
                 else:
                     playlist_id = uuid.uuid4().hex[:10]
-                    db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')",
-                               (playlist_id, label(row["title"])))
+                    db.execute("INSERT INTO playlist(id,name,description,tags,ordinal) VALUES (?,?,'','[]',?)",
+                               (playlist_id, label(row["title"]), self.next_ordinal(db, "playlist")))
                     db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (playlist_id, channel["source"], youtube_id))
                 db.execute("""INSERT OR IGNORE INTO playlist_item SELECT ?,v.id FROM playlist_entry e
                     JOIN video v ON v.id=e.video_id WHERE e.source=? AND e.playlist_id=?""",
@@ -1317,6 +1330,18 @@ class Archive:
                 system_event(db, "library", "playlist_deleted", row["name"])
             self.remove_playlist_file(row["id"], row["name"])
         self.changed.set()
+
+    def reorder_sidebar(self, db, table, item_id, before, after):
+        """Move a channel or a playlist to a new place in the sidebar; everyone keeps a position (0..n-1)."""
+        rows = [row["id"] for row in db.execute(f"SELECT id FROM {table} ORDER BY ordinal,name COLLATE NOCASE")]
+        if item_id not in rows:
+            abort(404)
+        rows.remove(item_id)
+        reference = before or after
+        if reference not in rows:
+            abort(404)
+        rows.insert(rows.index(reference) + (0 if before else 1), item_id)
+        db.executemany(f"UPDATE {table} SET ordinal=? WHERE id=?", list(enumerate(rows)))
 
     def adopt_owned_playlists(self, db, source=None):
         """Playlists downloaded by link whose owner channel exists in the app become that channel's."""
@@ -2229,6 +2254,37 @@ class Archive:
                     system_event(db, "downloads", "download_failed", f"{item['id']} · {exc}", "error")
             self.refresh_video_playlists(item["id"])
 
+    def move_many(self, ids, target_id=None, new_name=None):
+        """Move many videos to a channel folder at once, for the bulk selection toolbar."""
+        if not valid_selection(ids) or not ids or len(ids) > 2000:
+            raise ValueError("invalid_selection")
+        if new_name is not None:
+            with self.files_lock, self.db() as db:
+                target_id = self.create_channel(db, label(new_name))["id"]
+        moved = 0
+        for video_id in ids:
+            try:
+                self.move(video_id, target_id)
+                moved += 1
+            except (ValueError, HTTPException):
+                pass
+        return moved
+
+    def add_many_to_playlist(self, playlist_id, ids):
+        """Add many videos to a playlist at once, for the bulk selection toolbar."""
+        if not valid_selection(ids) or not ids or len(ids) > 2000:
+            raise ValueError("invalid_selection")
+        with self.files_lock:
+            with self.db() as db:
+                if not db.execute("SELECT 1 FROM playlist WHERE id=?", (playlist_id,)).fetchone():
+                    abort(404)
+                present = {row["id"] for batch in [ids[i:i + 500] for i in range(0, len(ids), 500)]
+                           for row in db.execute(f"SELECT id FROM video WHERE id IN ({','.join('?' for _ in batch)})", batch)}
+                db.executemany("INSERT OR IGNORE INTO playlist_item VALUES (?,?)",
+                               [(playlist_id, video_id) for video_id in ids if video_id in present])
+            self.refresh_playlist_files([playlist_id])
+        return len(present)
+
     def move(self, video_id, target_id, new_name=None):
         with self.files_lock:
             if self.exporting[video_id]:
@@ -3042,7 +3098,7 @@ def create_app(data=None, root=None, workers=True):
             for row in db.execute("""SELECT c.*,p.profile,d.description AS custom_description,s.icon,s.color FROM channel c
                      LEFT JOIN channel_profile p ON c.source=p.source
                      LEFT JOIN channel_description d ON c.id=d.channel_id
-                     LEFT JOIN channel_style s ON c.id=s.id ORDER BY c.name COLLATE NOCASE"""):
+                     LEFT JOIN channel_style s ON c.id=s.id ORDER BY c.ordinal,c.name COLLATE NOCASE"""):
                 channel = dict(row)
                 channel["overrides"] = json.loads(row["overrides"])
                 channel["tags"] = json.loads(row["tags"] or "[]")
@@ -3057,12 +3113,16 @@ def create_app(data=None, root=None, workers=True):
                          for row in db.execute("""SELECT p.*,s.icon,s.color,l.youtube_id,
                              (SELECT c.id FROM channel c WHERE c.source=l.source) AS channel_id FROM playlist p
                              LEFT JOIN playlist_style s ON p.id=s.id LEFT JOIN playlist_link l ON l.playlist_id=p.id
-                             ORDER BY p.name COLLATE NOCASE""")]
+                             ORDER BY p.ordinal,p.name COLLATE NOCASE""")]
             counts = dict(db.execute("SELECT state,count(*) FROM video GROUP BY state"))
             # Pages arranged by hand open in that order on every device.
             ordered = [row[0] for row in db.execute("SELECT DISTINCT scope FROM video_order")]
+            # The banner opens on the video left off, so a visit continues where it stopped.
+            resumed = db.execute("""SELECT * FROM video WHERE state='ready' AND position>0
+                ORDER BY watched_at DESC LIMIT 1""").fetchone()
+            resume_video = library_video(resumed, db, summary=True) if resumed else None
             return jsonify(settings=archive.defaults(db), channels=channels, playlists=playlists, counts=counts,
-                           manual_order=ordered)
+                           manual_order=ordered, resume_video=resume_video)
 
     @app.get("/api/statistics")
     def statistics():
@@ -3597,6 +3657,20 @@ def create_app(data=None, root=None, workers=True):
             db.execute("UPDATE channel SET listed=0 WHERE id=?", (channel["id"],))
         return jsonify(id=channel["id"], created=True), 201
 
+    @app.post("/api/channels/order")
+    def reorder_channels():
+        data = local_change()
+        with archive.db() as db:
+            archive.reorder_sidebar(db, "channel", data.get("id"), data.get("before"), data.get("after"))
+        return jsonify(ok=True)
+
+    @app.post("/api/playlists/order")
+    def reorder_playlists():
+        data = local_change()
+        with archive.db() as db:
+            archive.reorder_sidebar(db, "playlist", data.get("id"), data.get("before"), data.get("after"))
+        return jsonify(ok=True)
+
     @app.put("/api/channels/<channel_id>")
     def update_channel(channel_id):
         data = body()
@@ -4128,6 +4202,18 @@ def create_app(data=None, root=None, workers=True):
         archive.move(video_id, data.get("channel"), data.get("name"))
         return jsonify(ok=True)
 
+    @app.post("/api/videos/move")
+    def move_selected():
+        data = local_change()
+        moved = archive.move_many(data.get("ids"), data.get("channel"), data.get("name"))
+        return jsonify(ok=True, moved=moved)
+
+    @app.put("/api/playlists/<playlist_id>/videos")
+    def add_selected_to_playlist(playlist_id):
+        data = local_change()
+        added = archive.add_many_to_playlist(playlist_id, data.get("ids"))
+        return jsonify(ok=True, added=added)
+
     @app.post("/api/playlists")
     def add_playlist():
         data = body()
@@ -4137,9 +4223,10 @@ def create_app(data=None, root=None, workers=True):
         playlist_id = uuid.uuid4().hex[:10]
         with archive.files_lock:
             with archive.db() as db:
-                db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,?,?)",
+                db.execute("INSERT INTO playlist(id,name,description,tags,ordinal) VALUES (?,?,?,?,?)",
                            (playlist_id, label(data.get("name")),
-                            checked_description(data.get("description", "")), encode(checked_tags(data.get("tags", [])))))
+                            checked_description(data.get("description", "")), encode(checked_tags(data.get("tags", []))),
+                            archive.next_ordinal(db, "playlist")))
                 if "appearance" in data:
                     save_collection_appearance(db, "playlist_style", playlist_id, data["appearance"], "list")
                 if video_id:

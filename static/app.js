@@ -704,6 +704,8 @@ let libraryFilters = new Set();
 let libraryCheckTimer = null;
 // Manual order shows one continuous list that grows as you scroll, so any loaded video can be dragged anywhere.
 let manualPages = 1, manualContext = "", libraryObserver = null;
+// Scrolling for more only fetches the new page; earlier pages are reused as long as the first one still matches.
+let manualCache = {context:"", videos:[]};
 let sortOrder = localStorage.getItem("gridtube.sort")==="oldest"?"oldest":"newest";
 // Playlists and channels remember their own order; a page arranged by hand opens that way on every device.
 let scopeOrders = {};
@@ -992,9 +994,9 @@ function nav() {
   const html = `<div class="nav">${item("",t("library"),"library")}${item("stats",t("statistics"),"chart")}${item("ignored",t("ignored"),"eyeOff")}${item("watched",t("watched"),"eye")}${item("inbox",t("inbox"),"inbox")}
     ${item("downloads",t("downloads")+(pending?` · ${pending}`:""),"download")}${state.counts.removed||scope==="removed"?item("removed",t("removed"),"inbox"):""}</div>
     <div class="nav-head">${t("channels")}${btn("localChannel",t("localChannel"),"plus","flat icon-only")}</div>
-    <div class="nav">${state.channels.filter(c=>c.listed!==0).map(c=>`<button type="button" class="${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
+    <div class="nav">${state.channels.filter(c=>c.listed!==0).map(c=>`<button type="button" draggable="true" class="sidebar-draggable ${!watchPath()&&scope===`channel:${c.id}`?"active":""}" data-action="scope" data-value="channel:${c.id}" title="${esc([c.name,...(c.tags||[])].join(" · "))}" aria-label="${esc(c.name)}">${channelAvatar(c)}<span>${esc(c.name)}${c.tags?.length?` · ${esc(c.tags.join(", "))}`:""}</span></button>`).join("")}</div>
     <div class="nav-head">${t("playlists")}${btn("addPlaylist",t("addPlaylist"),"plus","flat icon-only")}</div>
-    <div class="nav">${state.playlists.map(p=>`<button type="button" class="${!watchPath()&&scope===`playlist:${p.id}`?"active":""}"
+    <div class="nav">${state.playlists.map(p=>`<button type="button" draggable="true" class="sidebar-draggable ${!watchPath()&&scope===`playlist:${p.id}`?"active":""}"
       data-action="scope" data-value="playlist:${p.id}" title="${esc([p.name,...(p.tags||[])].join(" · "))}" aria-label="${esc(p.name)}">
       ${collectionMark(p)}<span>${esc(p.name)}${p.tags?.length?` · ${esc(p.tags.join(", "))}`:""}</span></button>`).join("")}</div>`;
   const navEl = get("navigation");
@@ -1002,6 +1004,45 @@ function nav() {
     navEl.innerHTML = html;
     navEl.dataset.rendered = html;
   }
+  enableSidebarReorder(navEl);
+}
+// Channels and playlists can be dragged to any place in the sidebar; the new order is saved right away.
+function enableSidebarReorder(navEl) {
+  let dragged = null;
+  const clear = () => navEl.querySelectorAll(".drop-before,.drop-after").forEach(element=>element.classList.remove("drop-before","drop-after"));
+  const target = event => event.target.closest?.(".sidebar-draggable");
+  const kindOf = value => value.split(":",1)[0];
+  navEl.ondragstart = event => {
+    const element = target(event);
+    if (!element) return;
+    dragged = element;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", element.dataset.value);
+    element.classList.add("dragging");
+  };
+  navEl.ondragover = event => {
+    const element = target(event);
+    if (!dragged||!element||element===dragged||kindOf(element.dataset.value)!==kindOf(dragged.dataset.value)) return;
+    event.preventDefault();
+    clear();
+    const box = element.getBoundingClientRect();
+    element.classList.add(event.clientY>box.top+box.height/2?"drop-after":"drop-before");
+  };
+  navEl.ondragleave = event => { if (!navEl.contains(event.relatedTarget)) clear(); };
+  navEl.ondragend = () => { clear(); dragged?.classList.remove("dragging"); dragged=null; };
+  navEl.ondrop = async event => {
+    const element = target(event);
+    if (!dragged||!element||element===dragged||kindOf(element.dataset.value)!==kindOf(dragged.dataset.value)) return;
+    event.preventDefault();
+    const box = element.getBoundingClientRect(), place = event.clientY>box.top+box.height/2?"after":"before";
+    const [kind,id] = dragged.dataset.value.split(":");
+    const refId = element.dataset.value.split(":")[1];
+    clear(); dragged.classList.remove("dragging");
+    element.insertAdjacentElement(place==="after"?"afterend":"beforebegin", dragged);
+    dragged = null;
+    try { await api(`/${kind}s/order`,"POST",{id,[place]:refId}); }
+    finally { await refresh(); }
+  };
 }
 async function refresh() {
   const request = ++stateRequest;
@@ -1009,6 +1050,8 @@ async function refresh() {
   const next = await api("/state");
   if (request!==stateRequest) return;
   state = next;
+  // A real refresh (anything but scrolling for more) may have changed deeper pages, so they are fetched again.
+  manualCache = {context:"", videos:[]};
   nav();
   await loadLibrary();
 }
@@ -1065,12 +1108,18 @@ async function loadLibrary() {
   try {
     let {videos,total,queue} = await api(`/videos?${query}`);
     if (id!==lastRequest) return;
-    for (let next=2; manualView && next<=manualPages && videos.length<total; next++) {
+    if (manualView) {
+      const cached = manualCache.context===manualContext ? manualCache.videos : [];
+      const sameStart = cached.length>=videos.length && cached.slice(0,videos.length).every((v,i)=>v.id===videos[i].id);
+      if (sameStart && cached.length>videos.length) videos = cached.slice(0,Math.min(cached.length,60*manualPages));
+    }
+    for (let next=Math.floor(videos.length/60)+1; manualView && next<=manualPages && videos.length<total; next++) {
       query.set("page",next);
       const more = await api(`/videos?${query}`);
       if (id!==lastRequest) return;
       videos = [...videos,...more.videos];
     }
+    if (manualView) manualCache = {context:manualContext, videos};
     queueState = queue || null;
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
     const openPlaylist = channelPlaylist ? await channelPlaylistInfo(sourceChannel) : null;
@@ -1084,7 +1133,9 @@ async function loadLibrary() {
     const playlist = scope.startsWith("playlist:") && state.playlists.find(p => p.id===scope.slice(9));
     const title = channel?.name || playlist?.name || t(({continue:"resume",ignored:"ignored",watched:"watched",inbox:"inbox",downloads:"downloads",removed:"removed"})[scope] || "library");
     const actions = channel ? `${channel.source?btn("browse",t("browse"),"download","accent",channel.id):""}${btn("edit",t("edit"),"settings","",channel.id)}${channel.source?btn("profile",t("refreshProfile"),"refresh","flat",channel.id):""}` : "";
-    const home = !scope && !search && page===1 && contentKind==="videos", hero = home && videos.find(video=>video.state==="ready");
+    // The banner opens on the video left off, when there is one, so a visit continues right where it stopped.
+    const home = !scope && !search && page===1 && contentKind==="videos";
+    const hero = home && (state.resume_video || videos.find(video=>video.state==="ready"));
     const head = home ? `<section class="hero ${hero?.thumbnail?"":"empty-art"}">
       ${hero?.thumbnail?`<img src="${asset(hero.id,hero.thumbnail)}" alt="">`:'<div class="art" aria-hidden="true"></div>'}
       <div class="hero-content">${hero?newBadge(hero):""}<h1>${esc(hero?.title||t("title"))}</h1><p>${esc(hero?.source_channel||t(hero?"recent":"intro"))}</p>
@@ -1384,7 +1435,29 @@ function selectionToolbar() {
   return `<div class="selection-toolbar" ${selectedVideos.size?"":"hidden"} role="group" aria-label="${t("deleteSelected")}">
     <label class="check"><input type="checkbox" id="select-page">${t("selectPage")}</label>
     <span id="selected-count" aria-live="polite"></span>
-    ${btn("clearSelection",t("clearSelection"),"","flat")}${btn("resolutionSelected",t("changeResolution"),"settings","")}${btn("deleteSelected",t("deleteSelected"),"trash","")}</div>`;
+    ${btn("clearSelection",t("clearSelection"),"","flat")}${btn("resolutionSelected",t("changeResolution"),"settings","")}
+    ${btn("moveSelected",t("moveAction"),"folder","")}${btn("addSelectedTo",t("addAction"),"plus","")}${btn("deleteSelected",t("deleteSelected"),"trash","")}</div>`;
+}
+function moveSelected(items) {
+  if (!items.length) return;
+  simple("moveAction",select("channel",t("move"),[...channels(t("unfiled")),["__new__",t("createChannelOption")]],""),"moveAction",async data=>{
+    const channel=data.get("channel");
+    if (channel==="__new__") { modal.close(); editChannel(undefined,items.map(v=>v.id)); return; }
+    const {moved}=await api("/videos/move","POST",{ids:items.map(v=>v.id),channel});
+    selectedVideos.clear();
+    await finish(`${moved} ${t("changedCount")}`);
+  });
+}
+function addSelectedToPlaylist(items) {
+  if (!items.length) return;
+  simple("addAction",select("playlist",t("addTo"),[["",t("choosePlaylist")],...state.playlists.map(p=>[p.id,p.name]),["__new__",t("createPlaylistOption")]],""),"addAction",async data=>{
+    const playlist=data.get("playlist");
+    if (!playlist) return;
+    if (playlist==="__new__") { modal.close(); editPlaylist(undefined,items.map(v=>v.id)); return; }
+    const {added}=await api(`/playlists/${playlist}/videos`,"PUT",{ids:items.map(v=>v.id)});
+    selectedVideos.clear();
+    await finish(`${added} ${t("changedCount")}`);
+  });
 }
 function selectionCount(count) { return `${count} ${t(count===1?"selectedVideoOne":"selectedVideos")}`; }
 function updateSelection() {
@@ -1399,7 +1472,7 @@ function updateSelection() {
   const all=get("select-page"), count=displayed.filter(v=>selectedVideos.has(v.id)).length;
   if (all) { all.checked=displayed.length>0&&count===displayed.length;all.indeterminate=count>0&&count<displayed.length; }
   if (get("selected-count")) get("selected-count").textContent=selectionCount(selectedVideos.size);
-  for (const action of ["clearSelection","deleteSelected"]) {
+  for (const action of ["clearSelection","deleteSelected","moveSelected","addSelectedTo"]) {
     const button=get("library").querySelector(`[data-action="${action}"]`);
     if (button) button.disabled=!selectedVideos.size;
   }
@@ -2254,7 +2327,8 @@ function editChannel(channel, videoId) {
         listed:data.has("listed"),...(channel?{source:data.get("channelUrl")}:{})});
     if (videoId) {
       createdId=result.id;
-      await api(`/videos/${videoId}/move`,"POST",{channel:createdId});
+      if (Array.isArray(videoId)) { await api("/videos/move","POST",{ids:videoId,channel:createdId}); selectedVideos.clear(); }
+      else await api(`/videos/${videoId}/move`,"POST",{channel:createdId});
     }
     await finish();
   });
@@ -2287,9 +2361,10 @@ function editPlaylist(playlist, videoId) {
     <small class="note">${t("playlistAppearanceHelp")}</small>${collectionFields(playlist)}</fieldset>`;
   simple(playlist?"customizeCollection":"addPlaylist",organization+presentation,
     "save",async data=>{
-      await api(playlist?`/playlists/${playlist.id}`:"/playlists",playlist?"PUT":"POST",
+      const result=await api(playlist?`/playlists/${playlist.id}`:"/playlists",playlist?"PUT":"POST",
         {name:data.get("playlistName"),tags:data.get("playlistTags").split(",").map(tag=>tag.trim()).filter(Boolean),
-          description:data.get("playlistDescription"),...(!playlist&&videoId?{video:videoId}:{}),appearance:readAppearance(data)});
+          description:data.get("playlistDescription"),...(!playlist&&videoId&&!Array.isArray(videoId)?{video:videoId}:{}),appearance:readAppearance(data)});
+      if (!playlist&&Array.isArray(videoId)&&videoId.length) { await api(`/playlists/${result.id}/videos`,"PUT",{ids:videoId}); selectedVideos.clear(); }
       await finish();
     });
 }
@@ -3452,6 +3527,8 @@ async function act(action,value) {
     case "deletePlaylist": await confirmBulkRemove("playlist",value);break;
     case "deleteSelected": await confirmBulkRemove();break;
     case "resolutionSelected": changeResolution([...selectedVideos.values()]);break;
+    case "moveSelected": moveSelected([...selectedVideos.values()]);break;
+    case "addSelectedTo": addSelectedToPlaylist([...selectedVideos.values()]);break;
     case "chooseForAll": {
       const waiting=displayed.filter(awaitingResolution);
       // The Downloads page covers every waiting video; a channel or playlist covers only its own.

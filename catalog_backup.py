@@ -51,9 +51,11 @@ def load_backup(upload, target, schema, validate):
             if table == "channel" and isinstance(row, dict):
                 row.setdefault("tags", "[]")
                 row.setdefault("listed", 1)
+                row.setdefault("ordinal", 0)
             if table == "playlist" and isinstance(row, dict):
                 row.setdefault("description", "")
                 row.setdefault("tags", "[]")
+                row.setdefault("ordinal", 0)
             if table == "track_job" and isinstance(row, dict):
                 row.setdefault("attempts", 0)
             if table == "watch_video_day" and isinstance(row, dict):
