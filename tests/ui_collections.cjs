@@ -259,9 +259,12 @@ async function run() {
     assert.equal(await evaluate('document.querySelector("#selected-count").textContent.startsWith("1 ")'),true);
     await evaluate('document.querySelector("[data-select-video=item0000002]").dispatchEvent(new MouseEvent("click",{bubbles:true,shiftKey:true}))');
     assert.equal(await evaluate('document.querySelectorAll("[data-select-video]:checked").length'),3);
-    await click('[data-action=page][data-value="2"]');
-    await until(()=>evaluate('document.querySelectorAll("[data-select-video]").length===5'),'Second page unavailable');
-    await click('#select-page');
+    // Channel pages have no page buttons: more videos load while scrolling, keeping the selection.
+    assert.equal(await evaluate('Boolean(document.querySelector("[data-action=page]"))'),false);
+    await evaluate('document.querySelector("#load-more").scrollIntoView()');
+    await until(()=>evaluate('document.querySelectorAll("[data-select-video]").length===65'),'More videos did not load while scrolling');
+    assert.equal(await evaluate('document.querySelectorAll("[data-select-video]:checked").length'),3);
+    await evaluate('[...document.querySelectorAll("[data-select-video]")].slice(-5).forEach(box=>box.click())');
     assert.equal(await evaluate('document.querySelector("#selected-count").textContent.startsWith("8 ")'),true);
     await click('[data-action=deleteSelected]');
     await click('#remove-bulk [value=disk]');

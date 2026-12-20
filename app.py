@@ -220,6 +220,9 @@ CREATE INDEX IF NOT EXISTS video_state ON video(state,created);
 CREATE INDEX IF NOT EXISTS video_channel_recent ON video(state,channel_id,created);
 CREATE INDEX IF NOT EXISTS video_resume ON video(state,watched_at) WHERE position>0;
 CREATE INDEX IF NOT EXISTS entry_order ON entry(source,ordinal);
+CREATE TABLE IF NOT EXISTS playlist_owner (
+    playlist_id TEXT PRIMARY KEY REFERENCES playlist(id) ON DELETE CASCADE, source TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS video_order (
     scope TEXT NOT NULL, video_id TEXT NOT NULL REFERENCES video(id) ON DELETE CASCADE,
     position INTEGER NOT NULL, PRIMARY KEY(scope, video_id)
@@ -393,6 +396,9 @@ class Archive:
         self.backups = Path(os.environ.get("GRIDTUBE_BACKUP_DIR") or self.library.parent / "Backups").resolve()
         self.full_job = {"state": "idle"}
         self.full_job_lock = threading.Lock()
+        # The archive check runs in the background and reports how far it got.
+        self.library_check = {"state": "idle"}
+        self.library_check_lock = threading.Lock()
         self.full_cancel = threading.Event()
         for path in (self.data, self.library, self.work, self.branding, self.playback):
             path.mkdir(parents=True, exist_ok=True)
@@ -564,9 +570,12 @@ class Archive:
         return """(channel_id=? OR (channel_id IS NULL AND json_extract(metadata,'$.source_channel_url')
                 IN (SELECT source FROM channel WHERE id=? AND source IS NOT NULL)))""", [key, key]
 
-    def move_in_order(self, scope, video_id, before=None, after=None, to=None):
+    def move_in_order(self, scope, video_id, before=None, after=None, to=None, base="manual"):
         """Place a video before or after another one, one step up or down, or at the start or end,
-        in the manual order of a playlist or channel."""
+        in the manual order of a playlist or channel. The move starts from the order on screen (base): from
+        newest or oldest it replaces any earlier arrangement, so arranging by hand can start from either."""
+        if base not in {"manual", "newest", "oldest"}:
+            raise ValueError("invalid_order")
         if not isinstance(scope, str) or not ORDER_SCOPE.fullmatch(scope) or not isinstance(video_id, str):
             raise ValueError("invalid_order")
         targets = [value for value in (before, after, to) if value is not None]
@@ -579,9 +588,10 @@ class Archive:
             if not db.execute(f"SELECT 1 FROM {kind} WHERE id=?", (key,)).fetchone():
                 abort(404)
             where, params = self.scope_filter(scope)
+            order, order_params = (MANUAL_ORDER, (scope, scope)) if base == "manual" else (publication_order(base), ())
             ids = [row["id"] for row in db.execute(
-                f"SELECT id FROM video WHERE {where} AND state NOT IN ('removed') ORDER BY {MANUAL_ORDER}",
-                (*params, scope, scope))]
+                f"SELECT id FROM video WHERE {where} AND state NOT IN ('removed') ORDER BY {order}",
+                (*params, *order_params))]
             if video_id not in ids or anchor == video_id or (anchor is not None and anchor not in ids):
                 raise ValueError("invalid_order")
             current = ids.index(video_id)
@@ -894,6 +904,9 @@ class Archive:
         folder = f"{collector.safe_name(name)} [{channel_id}]"
         db.execute("INSERT INTO channel (id,name,folder,source,overrides,auto,title_filter) VALUES (?,?,?,?,?,?,?)",
                    (channel_id, name, folder, source, encode(overrides or {}), int(auto), title_filter))
+        if source:
+            # Playlists downloaded by link from this channel become its own as soon as it exists in the app.
+            self.adopt_owned_playlists(db, source)
         return self.channel(db, channel_id)
 
     def enqueue(self, db, entry, channel, prefs, capture_overrides=None, automatic=False, defer_kind=False):
@@ -976,6 +989,7 @@ class Archive:
                     title=excluded.title,ordinal=excluded.ordinal,cover=excluded.cover""",
                     [(source, key, title, index, cover) for index, (key, title, cover) in enumerate(entries)])
                 listed = [key for key, _, _ in entries]
+                adopted = self.adopt_loose_playlists(db, source, listed)
                 marks = ",".join("?" for _ in listed)
                 gone = f" AND playlist_id NOT IN ({marks})" if listed else ""
                 db.execute(f"DELETE FROM playlist_entry WHERE source=?{gone}", (source, *listed))
@@ -987,6 +1001,10 @@ class Archive:
                 db.executemany("UPDATE source_playlist SET state='loading',error=NULL WHERE source=? AND id=?",
                                [(source, key) for key in pending])
                 db.execute("UPDATE scan SET playlists_state='ready' WHERE source=?", (source,))
+            for playlist_id, name in adopted:
+                self.remove_playlist_file(playlist_id, name)
+            if adopted:
+                self.changed.set()
             for key in pending:
                 self.playlist_worker.submit(self.scan_playlist, source, key)
         except Exception as exc:
@@ -1103,6 +1121,16 @@ class Archive:
                 prefs = {**self.effective(db, channel), **overrides}
                 target, linked = self.mirror_playlist(db, source, playlist_id, listing["title"], listing["videos"],
                                                       channel, prefs, overrides, counts)
+                # Remember whose playlist it is; once that channel is in the app, the playlist becomes its own.
+                listed = db.execute("SELECT source FROM source_playlist WHERE id=? ORDER BY rowid LIMIT 1",
+                                    (playlist_id,)).fetchone()
+                owner = listing.get("channel_url") or (listed["source"] if listed else None)
+                if owner and db.execute("SELECT 1 FROM playlist_link WHERE playlist_id=? AND source=?",
+                                        (target, source)).fetchone():
+                    db.execute("INSERT OR REPLACE INTO playlist_owner VALUES (?,?)", (target, owner))
+                    self.adopt_owned_playlists(db, owner)
+                    if listed:
+                        self.adopt_loose_playlists(db, listed["source"], [playlist_id])
                 if fallback:
                     self.set_resolution_fallback(db, counts.get("queued_ids", []), fallback)
                 name = db.execute("SELECT name FROM playlist WHERE id=?", (target,)).fetchone()["name"]
@@ -1114,6 +1142,10 @@ class Archive:
     def mirror_playlist(self, db, source, key, title, videos, channel, prefs, overrides, counts):
         """Link a GridTube playlist to a list of videos and queue the ones the library does not have yet."""
         linked = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?", (source, key)).fetchone()
+        if not linked and source.startswith(LOOSE_PLAYLIST_SOURCE):
+            # The same YouTube playlist pinned from a channel: download into it instead of making a second one.
+            linked = db.execute("""SELECT playlist_id FROM playlist_link WHERE youtube_id=? AND source NOT LIKE ?
+                ORDER BY rowid LIMIT 1""", (key, LOOSE_PLAYLIST_SOURCE + "%")).fetchone()
         if linked:
             target = linked["playlist_id"]
         else:
@@ -1238,10 +1270,17 @@ class Archive:
                                     (channel["source"], youtube_id)).fetchone()
                 if linked:
                     return linked["playlist_id"]
-                playlist_id = uuid.uuid4().hex[:10]
-                db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')",
-                           (playlist_id, label(row["title"])))
-                db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (playlist_id, channel["source"], youtube_id))
+                # Already downloaded by its link: that playlist becomes the channel's instead of a second copy.
+                loose = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?",
+                                   (LOOSE_PLAYLIST_SOURCE + youtube_id, youtube_id)).fetchone()
+                if loose:
+                    playlist_id = loose["playlist_id"]
+                    self.adopt_loose_playlists(db, channel["source"], [youtube_id])
+                else:
+                    playlist_id = uuid.uuid4().hex[:10]
+                    db.execute("INSERT INTO playlist(id,name,description,tags) VALUES (?,?,'','[]')",
+                               (playlist_id, label(row["title"])))
+                    db.execute("INSERT INTO playlist_link VALUES (?,?,?)", (playlist_id, channel["source"], youtube_id))
                 db.execute("""INSERT OR IGNORE INTO playlist_item SELECT ?,v.id FROM playlist_entry e
                     JOIN video v ON v.id=e.video_id WHERE e.source=? AND e.playlist_id=?""",
                            (playlist_id, channel["source"], youtube_id))
@@ -1257,11 +1296,76 @@ class Archive:
                 if not linked:
                     return
                 db.execute("DELETE FROM playlist WHERE id=?", (linked["id"],))
-            folder = self.playlist_directory / f"{collector.safe_name(linked['name'])} [{linked['id']}]"
-            if folder.resolve() == folder:
-                (folder / "playlist.m3u8").unlink(missing_ok=True)
-                if folder.is_dir() and not any(folder.iterdir()):
-                    folder.rmdir()
+            self.remove_playlist_file(linked["id"], linked["name"])
+
+    def remove_playlist_file(self, playlist_id, name):
+        """Remove the .m3u8 written for a playlist that no longer exists; the videos it pointed to stay."""
+        folder = self.playlist_directory / f"{collector.safe_name(name)} [{playlist_id}]"
+        if folder.resolve() == folder:
+            (folder / "playlist.m3u8").unlink(missing_ok=True)
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+
+    def delete_playlist_only(self, playlist_id):
+        """Delete a playlist and keep every video in the library."""
+        with self.files_lock:
+            with self.db() as db:
+                row = db.execute("SELECT id,name FROM playlist WHERE id=?", (playlist_id,)).fetchone()
+                if row is None:
+                    abort(404)
+                db.execute("DELETE FROM playlist WHERE id=?", (playlist_id,))
+                system_event(db, "library", "playlist_deleted", row["name"])
+            self.remove_playlist_file(row["id"], row["name"])
+        self.changed.set()
+
+    def adopt_owned_playlists(self, db, source=None):
+        """Playlists downloaded by link whose owner channel exists in the app become that channel's."""
+        rows = db.execute(f"""SELECT o.source,l.youtube_id FROM playlist_owner o
+            JOIN playlist_link l ON l.playlist_id=o.playlist_id AND l.source=? || l.youtube_id
+            WHERE EXISTS (SELECT 1 FROM channel c WHERE c.source=o.source){' AND o.source=?' if source else ''}""",
+                          (LOOSE_PLAYLIST_SOURCE, *([source] if source else []))).fetchall()
+        removed = []
+        for row in rows:
+            removed += self.adopt_loose_playlists(db, row["source"], [row["youtube_id"]])
+        return removed
+
+    def adopt_listed_loose_playlists(self):
+        """Join playlists downloaded by link to the channel that lists them, merging any copy pinned from it."""
+        try:
+            with self.files_lock:
+                with self.db() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    removed = self.adopt_owned_playlists(db)
+                    for row in db.execute("""SELECT s.source,s.id FROM source_playlist s JOIN playlist_link l
+                            ON l.source=? || s.id AND l.youtube_id=s.id""", (LOOSE_PLAYLIST_SOURCE,)).fetchall():
+                        removed += self.adopt_loose_playlists(db, row["source"], [row["id"]])
+                for playlist_id, name in removed:
+                    self.remove_playlist_file(playlist_id, name)
+        except (sqlite3.Error, OSError):
+            logging.exception("Could not join playlists downloaded by link to their channels")
+
+    def adopt_loose_playlists(self, db, source, youtube_ids):
+        """A playlist first downloaded by its link becomes the channel's own once the channel lists it, so it is not
+        shown twice. When both already exist, the videos and the place of the one downloaded by link are kept, and
+        the duplicate pinned from the channel is removed (its videos stay in the library). Returns removed playlists."""
+        removed = []
+        for youtube_id in youtube_ids:
+            loose = db.execute("SELECT playlist_id FROM playlist_link WHERE source=? AND youtube_id=?",
+                               (LOOSE_PLAYLIST_SOURCE + youtube_id, youtube_id)).fetchone()
+            if loose is None:
+                continue
+            keep = loose["playlist_id"]
+            pinned = db.execute("""SELECT p.id,p.name FROM playlist_link l JOIN playlist p ON p.id=l.playlist_id
+                WHERE l.source=? AND l.youtube_id=?""", (source, youtube_id)).fetchone()
+            if pinned:
+                db.execute("INSERT OR IGNORE INTO playlist_item SELECT ?,video_id FROM playlist_item WHERE playlist_id=?",
+                           (keep, pinned["id"]))
+                db.execute("DELETE FROM playlist WHERE id=?", (pinned["id"],))
+                removed.append((pinned["id"], pinned["name"]))
+            db.execute("""INSERT OR IGNORE INTO playlist_entry SELECT ?,playlist_id,video_id,ordinal FROM playlist_entry
+                WHERE source=? AND playlist_id=?""", (source, LOOSE_PLAYLIST_SOURCE + youtube_id, youtube_id))
+            db.execute("UPDATE playlist_link SET source=? WHERE playlist_id=?", (source, keep))
+        return removed
 
     def save_profile(self, source, profile, locale="pt-BR"):
         locale = collector.profile_locale(locale)
@@ -2208,7 +2312,7 @@ class Archive:
                     continue
         return matches
 
-    def reconcile_library(self, repair=False):
+    def reconcile_library(self, repair=False, progress=None):
         counts = {"moved": 0, "missing": 0, "restored": 0, "ambiguous": 0, "incomplete": 0, "repairing": 0}
         playlists = set()
         with self.files_lock:
@@ -2256,27 +2360,61 @@ class Archive:
             self.refresh_playlist_files(sorted(playlists))
         if changes:
             self.changed.set()
-        damaged = self.check_stream_lengths()
-        counts["incomplete"] = len(damaged)
-        if repair:
-            # Each damaged video is downloaded again; its current copy stays until the new one is ready.
-            for video_id in damaged:
-                try:
-                    self.redownload(video_id)
-                    counts["repairing"] += 1
-                except (ValueError, HTTPException):
-                    continue
+        def found(video_id, title):
+            counts["incomplete"] += 1
+            if not repair:
+                return False
+            # Queued right away, so the queue shows it while the check goes on; the current copy stays until replaced.
+            try:
+                self.redownload(video_id)
+            except (ValueError, HTTPException):
+                return False
+            counts["repairing"] += 1
+            with self.db() as db:
+                system_event(db, "library", "media_redownloading", title, "warning")
+            return True
+        self.check_stream_lengths(found, progress)
         return counts
 
-    def check_stream_lengths(self):
+    def start_library_check(self, repair):
+        with self.library_check_lock:
+            if self.library_check.get("state") == "running":
+                raise ValueError("library_check_running")
+            self.library_check = {"state": "running", "done": 0, "total": 0, "started": timestamp()}
+        threading.Thread(target=self.run_library_check, args=(repair,), daemon=True, name="library-check").start()
+        return self.library_check_status()
+
+    def run_library_check(self, repair):
+        def progress(done, total):
+            with self.library_check_lock:
+                self.library_check.update(done=done, total=total)
+        try:
+            counts = self.reconcile_library(repair, progress)
+            result = {"state": "done", "counts": counts}
+        except ValueError as error:
+            result = {"state": "failed", "error": str(error) if str(error) == "maintenance_pending" else "library_check_failed"}
+        except Exception:
+            logging.exception("Could not check the archive files")
+            result = {"state": "failed", "error": "library_check_failed"}
+        with self.library_check_lock:
+            self.library_check = {**self.library_check, **result, "finished": timestamp()}
+
+    def library_check_status(self):
+        with self.library_check_lock:
+            return dict(self.library_check)
+
+    def check_stream_lengths(self, on_damaged=None, progress=None):
         """Flag ready videos that did not download or join correctly: a file that cannot be read, a missing picture
-        or sound, or a stream that ends before the video does. Returns the ids of the damaged videos."""
+        or sound, or a stream that ends before the video does. Returns the ids of the damaged videos.
+        on_damaged(id, title) is called for each one as it is found and returns True when it was queued again."""
         with self.db() as db:
             rows = db.execute("SELECT id,folder,metadata FROM video WHERE state='ready'").fetchall()
         found = []
         # Without ffprobe nothing can be read; that says nothing about the files.
         probing = shutil.which("ffprobe") is not None
-        for row in rows:
+        for number, row in enumerate(rows):
+            if progress:
+                progress(number, len(rows))
             try:
                 metadata = json.loads(row["metadata"])
                 path = self.playlist_asset(self.video_bundle(row), metadata["filename"])
@@ -2284,16 +2422,18 @@ class Archive:
                 continue
             if not probing or not path.is_file():
                 continue
-            kinds = collector.stream_kinds(path)
-            durations = collector.stream_durations(path)
+            kinds, durations = collector.probe_streams(path)
             listed = metadata.get("duration")
             expected = max([*durations.values(), *([listed] if isinstance(listed, (int, float)) else [])], default=0)
             # An unreadable file, or one where the picture and sound were not joined, counts as damaged too.
             broken = kinds is None or not {"video", "audio"} <= kinds
             damaged = (broken or bool(collector.short_streams(durations, expected))) and metadata.get("media_incomplete") != "source"
+            queued = False
             if damaged:
                 found.append(row["id"])
-            if damaged == (metadata.get("media_incomplete") == "download"):
+                if on_damaged:
+                    queued = on_damaged(row["id"], metadata.get("title") or row["id"])
+            if queued or damaged == (metadata.get("media_incomplete") == "download"):
                 continue
             with self.db() as db:
                 current = db.execute("SELECT metadata FROM video WHERE id=? AND state='ready'", (row["id"],)).fetchone()
@@ -2306,6 +2446,8 @@ class Archive:
                 else:
                     updated.pop("media_incomplete", None)
                 db.execute("UPDATE video SET metadata=? WHERE id=?", (encode(updated), row["id"]))
+        if progress:
+            progress(len(rows), len(rows))
         return found
 
     def redownload(self, video_id, overrides=None, fallback=None):
@@ -2821,6 +2963,7 @@ def create_app(data=None, root=None, workers=True):
                                 {"WWW-Authenticate": 'Basic realm="GridTube", charset="UTF-8"',
                                  "Cache-Control": "no-store"})
     app.extensions["archive"] = archive
+    archive.adopt_listed_loose_playlists()
     if workers:
         threading.Thread(target=archive.worker, daemon=True, name="download").start()
         threading.Thread(target=archive.sync_loop, daemon=True, name="subscription").start()
@@ -3116,11 +3259,11 @@ def create_app(data=None, root=None, workers=True):
         repair = local_change().get("repair", False)
         if type(repair) is not bool:
             raise ValueError("invalid_preferences")
-        try:
-            return jsonify(archive.reconcile_library(repair))
-        except (OSError, KeyError, TypeError, RuntimeError):
-            logging.exception("Could not check the archive files")
-            return jsonify(error="library_check_failed"), 409
+        return jsonify(archive.start_library_check(repair)), 202
+
+    @app.get("/api/system/library/check")
+    def library_check_status():
+        return jsonify(archive.library_check_status())
 
     @app.get("/api/system/backup")
     def backup_catalog():
@@ -3684,7 +3827,7 @@ def create_app(data=None, root=None, workers=True):
     def move_in_order():
         data = local_change()
         return jsonify(position=archive.move_in_order(data.get("scope"), data.get("video_id"), data.get("before"),
-                                                      data.get("after"), data.get("to")))
+                                                      data.get("after"), data.get("to"), data.get("base", "manual")))
 
     @app.get("/api/videos")
     def videos():
@@ -3740,7 +3883,10 @@ def create_app(data=None, root=None, workers=True):
             where += f" AND {PUBLICATION_DATE} BETWEEN ? AND ?"
             params.extend((start.strftime("%Y%m%d"), today.strftime("%Y%m%d")))
         if scope == "inbox":
-            where += " AND channel_id IS NULL"
+            # Unfiled holds videos whose channel is not in the sidebar; loose videos of a listed channel show on its page.
+            where += """ AND channel_id IS NULL AND (json_extract(metadata,'$.source_channel_url') IS NULL
+                OR json_extract(metadata,'$.source_channel_url') NOT IN
+                    (SELECT source FROM channel WHERE listed=1 AND source IS NOT NULL))"""
         elif scope == "continue":
             where += " AND position>0"
         elif scope == "watched":
@@ -3819,6 +3965,9 @@ def create_app(data=None, root=None, workers=True):
     def remove_collection(collection_id):
         data = local_change()
         kind = "channel" if request.path.startswith("/api/channels/") else "playlist"
+        if kind == "playlist" and data.get("playlist_only") is True:
+            archive.delete_playlist_only(collection_id)
+            return jsonify(pending=False, playlist_only=True)
         result = archive.remove_videos(data.get("ids"), data.get("disk"), (kind, collection_id))
         return jsonify(result), 202 if result["pending"] else 200
 

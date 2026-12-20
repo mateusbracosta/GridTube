@@ -58,7 +58,7 @@ const translations = {
   libraryAmbiguous: ["com destinos duplicados","with duplicate destinations"],
   libraryRepair: ["Baixar de novo os vídeos com defeito (a cópia atual fica até a nova ficar pronta)", "Download damaged videos again (the current copy stays until the new one is ready)"],
   libraryRepairing: ["sendo baixados de novo", "being downloaded again"],
-  libraryChecking: ["Conferindo os arquivos; pode levar alguns minutos.", "Checking the files; this can take a few minutes."],
+  libraryChecking: ["Procurando arquivos movidos ou ausentes…", "Looking for moved or missing files…"],
   libraryIncomplete: ["com defeito (arquivo ilegível, sem imagem ou som, ou incompleto)", "damaged (unreadable, missing picture or sound, or incomplete)"],
   library_reconciled: ["Catálogo atualizado após conferência do acervo","Catalog updated after checking archive files"],
   library_check_failed: ["Não foi possível conferir o acervo. Verifique se o HD está acessível.","Could not check the archive. Make sure the drive is accessible."],
@@ -122,7 +122,7 @@ const translations = {
   removed: ["Removidos","Removed"],
   removeVideo: ["Excluir vídeo","Remove video"],
   deleteChannel: ["Excluir canal e vídeos","Delete channel and videos"],
-  deletePlaylist: ["Excluir playlist e vídeos","Delete playlist and videos"],
+  deletePlaylist: ["Excluir playlist","Delete playlist"],
   selectVideo: ["Selecionar vídeo","Select video"],
   deselectVideo: ["Desmarcar vídeo","Deselect video"],
   moreOptions: ["Mais opções","More options"],
@@ -511,6 +511,27 @@ const translations = {
   archiveFailed: ["com falha", "failed"],
   freeDisk: ["Livre no disco", "Free on disk"],
   inQueue: ["Na fila", "In the queue"],
+  libraryCheckProgress: ["Conferindo {done} de {total} vídeos · {percent}%", "Checking {done} of {total} videos · {percent}%"],
+  library_check_running: ["A conferência do acervo já está em andamento.", "The archive check is already running."],
+  media_redownloading: ["Arquivo com defeito encontrado na conferência; baixando de novo (a cópia atual fica até a nova ficar pronta).", "Damaged file found by the archive check; downloading it again (the current copy stays until the new one is ready)."],
+  errorBotCheck: ["Verificação anti-robô: o YouTube pediu para confirmar que não é um robô e bloqueou este IP por um tempo (horas, às vezes 1–2 dias). Pause a fila e tente mais tarde.", "Bot check: YouTube asked to confirm you are not a bot and blocked this IP for a while (hours, sometimes 1–2 days). Pause the queue and try later."],
+  errorTooMany: ["Erro 429 (muitas solicitações): o YouTube limitou os pedidos deste IP. Espere algumas horas antes de tentar de novo.", "Error 429 (too many requests): YouTube limited requests from this IP. Wait a few hours before trying again."],
+  errorForbidden: ["Erro 403 (acesso negado): o YouTube recusou o arquivo nesse momento. Costuma ser passageiro; tente de novo.", "Error 403 (forbidden): YouTube refused the file at that moment. It is usually temporary; try again."],
+  errorTimeout: ["Tempo limite: a conexão demorou demais para responder. Tente de novo; se repetir, confira a internet.", "Timeout: the connection took too long to respond. Try again; if it repeats, check the internet connection."],
+  errorServer: ["Erro no servidor do YouTube (5xx): falha do lado deles. Tente de novo mais tarde.", "YouTube server error (5xx): a failure on their side. Try again later."],
+  errorPrivate: ["Vídeo privado: só quem foi convidado pode ver.", "Private video: only invited people can watch it."],
+  errorMembers: ["Só para membros do canal: exige assinatura paga do canal.", "Members only: requires a paid channel membership."],
+  errorAge: ["Restrição de idade: o YouTube exige login para este vídeo.", "Age restricted: YouTube requires signing in for this video."],
+  errorRegion: ["Bloqueado na sua região: o dono do vídeo não liberou no seu país.", "Blocked in your region: the owner did not make it available in your country."],
+  errorUpcoming: ["Estreia ou live que ainda não começou. Tente depois do início.", "A premiere or live stream that has not started yet. Try after it begins."],
+  errorUnavailable: ["Vídeo indisponível: foi removido, o canal saiu do ar ou o link está errado.", "Video unavailable: it was removed, the channel is gone or the link is wrong."],
+  errorDiskFull: ["Disco cheio: libere espaço no disco do acervo e tente de novo.", "Disk full: free up space on the archive drive and try again."],
+  errorNetwork: ["Sem conexão: não foi possível alcançar o YouTube. Confira a internet e tente de novo.", "No connection: YouTube could not be reached. Check the internet connection and try again."],
+  loadingMore: ["Carregando mais vídeos…", "Loading more videos…"],
+  reorderStartHint: ["Arraste os vídeos para criar uma ordem manual a partir desta. No celular, use o ⋯ de cada vídeo.", "Drag videos to create a manual order starting from this one. On a phone, use each video's ⋯."],
+  deletePlaylistOnly: ["Excluir só a playlist (manter os vídeos)", "Delete only the playlist (keep the videos)"],
+  playlistOnlyHelp: ["Excluir só a playlist apaga apenas a lista: os vídeos continuam onde estão, no canal a que pertencem, na biblioteca e no disco.", "Deleting only the playlist removes just the list: the videos stay where they are, in the channel they belong to, in the library and on disk."],
+  playlist_deleted: ["Playlist excluída; os vídeos foram mantidos", "Playlist deleted; the videos were kept"],
   oldest: ["Mais antigos primeiro","Oldest first"],
   invalid_sort: ["Ordem inválida.","Invalid sort order."],
   invalid_filter: ["Filtro inválido.","Invalid filter."],
@@ -680,15 +701,27 @@ let cardDensity = localStorage.getItem("gridtube.cardDensity")==="compact"?"comp
 let channelTag = localStorage.getItem("gridtube.channelTag")||"";
 let playlistTag = localStorage.getItem("gridtube.playlistTag")||"";
 let libraryFilters = new Set();
+let libraryCheckTimer = null;
+// Manual order shows one continuous list that grows as you scroll, so any loaded video can be dragged anywhere.
+let manualPages = 1, manualContext = "", libraryObserver = null;
 let sortOrder = localStorage.getItem("gridtube.sort")==="oldest"?"oldest":"newest";
 // Playlists and channels remember their own order; a page arranged by hand opens that way on every device.
 let scopeOrders = {};
 try { scopeOrders = JSON.parse(localStorage.getItem("gridtube.scopeSort")||"{}")||{}; } catch { scopeOrders = {}; }
 const orderable = key => /^(playlist|channel):/.test(key||"");
+// Playlists and channels can always be dragged. The first move saves an arrangement that starts from the
+// order on screen and switches to Manual order; Newest or Oldest show that order again, keeping the arrangement.
+const arranged = key => (state.manual_order||[]).includes(key);
 function sortFor(key) {
   if (!orderable(key)) return sortOrder;
-  if (["newest","oldest","manual"].includes(scopeOrders[key])) return scopeOrders[key];
-  return (state.manual_order||[]).includes(key) ? "manual" : sortOrder;
+  const chosen = scopeOrders[key];
+  if (chosen==="newest"||chosen==="oldest") return chosen;
+  return arranged(key) ? "manual" : sortOrder;
+}
+async function moveInOrder(body) {
+  await api("/order","POST",{scope,base:sortFor(scope),...body});
+  scopeOrders[scope]="manual"; localStorage.setItem("gridtube.scopeSort",JSON.stringify(scopeOrders));
+  if (!arranged(scope)) state.manual_order=[...(state.manual_order||[]),scope];
 }
 function enableReorder(active) {
   const grid = get("library");
@@ -723,7 +756,7 @@ function enableReorder(active) {
     const moving = dragged, place = after(element,event) ? "after" : "before";
     clear(); moving.classList.remove("dragging"); dragged = null;
     element.insertAdjacentElement(place==="after"?"afterend":"beforebegin", moving);
-    try { await api("/order","POST",{scope,video_id:moving.dataset.videoId,[place]:element.dataset.videoId}); }
+    try { await moveInOrder({video_id:moving.dataset.videoId,[place]:element.dataset.videoId}); }
     finally { await refresh(); }
   };
 }
@@ -1020,13 +1053,24 @@ async function loadLibrary() {
   if(channelTag&&!["downloads","removed"].includes(scope))query.set("channel_tag",channelTag);
   if(playlistTag&&!["downloads","removed"].includes(scope))query.set("playlist_tag",playlistTag);
   query.set("sort",sortFor(scope));
+  const manualView = orderable(scope);
+  const manualKey = `${scope}\n${search}\n${contentKind}\n${channelPlaylist}\n${[...libraryFilters].sort()}\n${channelTag}\n${playlistTag}\n${hideShorts}\n${hideLives}`;
+  if (!manualView || manualKey!==manualContext) { manualPages=1; manualContext=manualKey; }
+  if (manualView) { page=1; query.set("page","1"); }
+  libraryObserver?.disconnect();
   if (!["downloads","removed"].includes(scope)) {
     for (const filter of libraryFilters) query.append("filter",filter);
     const now=new Date();query.set("today",`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,"0")}${String(now.getDate()).padStart(2,"0")}`);
   }
   try {
-    const {videos,total,queue} = await api(`/videos?${query}`);
+    let {videos,total,queue} = await api(`/videos?${query}`);
     if (id!==lastRequest) return;
+    for (let next=2; manualView && next<=manualPages && videos.length<total; next++) {
+      query.set("page",next);
+      const more = await api(`/videos?${query}`);
+      if (id!==lastRequest) return;
+      videos = [...videos,...more.videos];
+    }
     queueState = queue || null;
     if (page>1 && !videos.length) { page=Math.max(1,Math.ceil(total/60)); return loadLibrary(); }
     const openPlaylist = channelPlaylist ? await channelPlaylistInfo(sourceChannel) : null;
@@ -1048,7 +1092,7 @@ async function loadLibrary() {
       </div></section><div class="section-head"><h2>${t("recent")}</h2></div>` :
       channel ? channelPage(channel,actions) : `<div class="page-head ${playlist?"playlist-page-head":""}"><h1 class="${playlist?"collection-title":""}">${playlist?collectionMark(playlist,"list","heading"):""}${esc(title)}</h1>${scope==="downloads"?queueTools():""}${playlist?
         `${btn("editPlaylist",t("customizeCollection"),"settings","",playlist.id)}
-        ${playlist.youtube&&!playlist.youtube.channel&&!playlist.youtube.id.startsWith("takeout-")&&playlist.youtube.id!=="WL"?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
+        ${playlist.youtube&&!playlist.youtube.id.startsWith("takeout-")&&playlist.youtube.id!=="WL"?btn("syncPlaylist",t("syncYoutubePlaylist"),"download","",playlist.youtube.id):""}
         ${btn("deletePlaylist",t("deletePlaylist"),"trash","flat",playlist.id)}
         <a href="/api/playlists/${encodeURIComponent(playlist.id)}/export?sort=${sortFor(scope)}" download>${icon("download")} ${t("exportPlaylist")}</a>`:""}</div>`;
     const linkedChannel=playlist?.youtube&&channelOf(playlist.youtube.channel);
@@ -1077,11 +1121,20 @@ async function loadLibrary() {
       ${[["all","all"],["new","filterNew"],["today","filterToday"],["week","filterWeek"],["unwatched","filterUnwatched"],["progress","filterProgress"]].map(([value,label])=>
         `<button type="button" data-action="libraryFilter" data-value="${value}" aria-pressed="${value==="all"?!libraryFilters.size:libraryFilters.has(value)}">${t(label)}</button>`).join("")}
       ${tagFilter}</div>`:"";
-    const manual=orderable(scope)&&sortFor(scope)==="manual"&&!isQueue&&!isRemoved;
-    const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${(orderable(scope)?["newest","oldest","manual"]:["newest","oldest"]).map(value=>option(value,t(value==="manual"?"manualOrder":value),sortFor(scope))).join("")}</select>`:"";
-    const reorderHint=manual&&videos.length>1?`<p class="note reorder-hint">${t("reorderHint")}</p>`:"";
-    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + playlistBar + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + reorderHint + results + pages(page,total,60,"page");
+    const manual=manualView&&!isQueue&&!isRemoved;
+    const order=filters?`<select id="library-order" class="library-order" aria-label="${t("sortOrder")}">${(orderable(scope)&&arranged(scope)?["newest","oldest","manual"]:["newest","oldest"]).map(value=>option(value,t(value==="manual"?"manualOrder":value),sortFor(scope))).join("")}</select>`:"";
+    const reorderHint=manual&&videos.length>1?`<p class="note reorder-hint">${t(sortFor(scope)==="manual"?"reorderHint":"reorderStartHint")}</p>`:"";
+    get("library").innerHTML = head + playlistMeta + (tabs||filters?`<div class="library-filters">${tabs}${filters}${order}</div>`:"") + playlistBar + (videos.length||selectedVideos.size?selectionToolbar():"") + banner + reorderHint + results + (manual
+      ? (videos.length<total?`<div id="load-more" class="load-more" role="status">${t("loadingMore")}</div>`:"")
+      : pages(page,total,60,"page"));
     enableReorder(manual);
+    if (get("load-more")) {
+      libraryObserver = new IntersectionObserver(entries=>{
+        if (!entries.some(entry=>entry.isIntersecting)) return;
+        libraryObserver.disconnect(); manualPages+=1; loadLibrary();
+      },{rootMargin:"800px"});
+      libraryObserver.observe(get("load-more"));
+    }
     if (get("library-order")) get("library-order").onchange=async event=>{
       if (orderable(scope)) { scopeOrders[scope]=event.target.value; localStorage.setItem("gridtube.scopeSort",JSON.stringify(scopeOrders)); }
       else { sortOrder=event.target.value; localStorage.setItem("gridtube.sort",sortOrder); }
@@ -1397,8 +1450,29 @@ function awaitingResolution(v) { return v.state==="failed"&&v.error==="resolutio
 function canChangeResolution(v) { return v.state==="queued"||v.state==="failed"; }
 function resolutionList(values) { return values.map(value=>`${Number(value)}p`).join(", "); }
 function jobStateLabel(v) { return t(awaitingResolution(v)?"awaitingResolution":v.state==="queued"?"queuedState":v.state); }
+// Download errors arrive as yt-dlp text; the common ones get a name, what they mean and what to do.
+const DOWNLOAD_ERRORS = [
+  [/confirm you.?re not a bot|not a bot/i,"errorBotCheck"],
+  [/HTTP Error 429|Too Many Requests/i,"errorTooMany"],
+  [/HTTP Error 403|Forbidden/i,"errorForbidden"],
+  [/timed? ?out|TimeoutError/i,"errorTimeout"],
+  [/HTTP Error 5\d\d|Internal Server Error|Service Unavailable|Bad Gateway/i,"errorServer"],
+  [/Private video/i,"errorPrivate"],
+  [/members[- ]only|Join this channel/i,"errorMembers"],
+  [/confirm your age|age[- ]restricted|inappropriate for some users/i,"errorAge"],
+  [/not available in your country|geo.?restrict/i,"errorRegion"],
+  [/Premieres in|live event will begin|is upcoming|has not started/i,"errorUpcoming"],
+  [/HTTP Error 404|Video unavailable|This video is unavailable|has been removed|account .*terminated/i,"errorUnavailable"],
+  [/No space left on device/i,"errorDiskFull"],
+  [/Network is unreachable|Temporary failure in name resolution|getaddrinfo|Name or service not known|Connection (reset|refused|aborted)|Remote end closed|EOF occurred/i,"errorNetwork"],
+];
+function explainError(text) {
+  const raw = String(text||"");
+  const known = DOWNLOAD_ERRORS.find(([pattern])=>pattern.test(raw));
+  return known ? t(known[1]) : "";
+}
 function jobError(v) {
-  if (!awaitingResolution(v)) return t(v.error);
+  if (!awaitingResolution(v)) { const named=explainError(v.error); return named||t(v.error); }
   const offered=v.offered_resolutions||[];
   const missing=/^\d+$/.test(v.requested_quality)?`${v.requested_quality}p ${t("notOfferedHere")}`:`${t("resolution_choice")}.`;
   return offered.length?`${missing} ${t("availableResolutions")} ${resolutionList(offered)}.`:missing;
@@ -1414,7 +1488,7 @@ function pendingCard(v) {
     </div><div class="card-body"><div class="card-text"><h3>${esc(jobTitle(v))}</h3>
       <small>${esc(originName(v))}</small><span class="pending-state">${esc(label)}</span></div>
       ${btn("selectionMenu",t("moreOptions"),"more","flat icon-only",v.id)}</div>
-    ${v.error?`<p class="pending-error" title="${esc(jobError(v))}">${esc(jobError(v))}</p>`:""}
+    ${v.error?`<p class="pending-error" title="${esc(v.error)}">${esc(jobError(v))}</p>`:""}
     <div class="pending-actions">${waiting?btn("chooseResolution",t("chooseResolution"),"settings","",v.id):v.state==="failed"?btn("retry",t("retry"),"download","",v.id):""}
       ${v.state!=="cancelling"?btn("cancelDownload",t(v.state==="failed"?"removeDownload":"cancelDownload"),"trash","danger icon-only",v.id):""}</div>
   </article>`;
@@ -1426,7 +1500,7 @@ function job(v) {
   const waiting=awaitingResolution(v);
   return `<article class="job${waiting?" awaiting":""}" data-video-id="${v.id}">${selectionCheckbox(v)}<div><strong>${esc(jobTitle(v))}</strong><small>${jobStateLabel(v)}</small>
     ${v.state==="running"?jobProgress(v):""}
-    ${v.error?`<small>${esc(jobError(v))}</small>`:""}</div><aside class="job-actions">
+    ${v.error?`<small title="${esc(v.error)}">${esc(jobError(v))}</small>`:""}</div><aside class="job-actions">
       ${btn("selectionMenu",t("moreOptions"),"more","flat icon-only",v.id)}
       ${waiting?btn("chooseResolution",t("chooseResolution"),"settings","",v.id):v.state==="failed"?`${btn("editRetry",t("editRetry"),"settings","",v.id)}${btn("retry",t("retry"),"","flat",v.id)}`:""}
       ${v.state!=="cancelling"?btn("cancelDownload",t(v.state==="failed"?"removeDownload":"cancelDownload"),"trash","danger",v.id):""}
@@ -1487,6 +1561,7 @@ function openSettings() {
       <section class="system-card"><h3>${t("libraryCheck")}</h3><p class="note">${t("libraryCheckHelp")}</p>
         <form id="library-check-form" class="stack">
           <label class="check"><input type="checkbox" name="repair" checked>${t("libraryRepair")}</label>
+          <div id="library-check-progress" class="library-check-progress" hidden><progress max="100" value="0"></progress><span></span></div>
           <p id="library-check-result" role="status"></p><p role="alert"></p>
           <button type="submit">${t("libraryCheck")}</button>
         </form></section>
@@ -1514,15 +1589,38 @@ function openSettings() {
     await finish();
     if (watchVideo&&get("player")) await loadNext(watchVideo,get("player"));
   });
-  bind("library-check-form",async data=>{
-    const output = get("library-check-result");
-    output.textContent = t("libraryChecking");
-    const result = await api("/system/library/check","POST",{repair:data.has("repair")});
+  // The check runs on the server; this page follows it, also after being reopened.
+  const showLibraryCheck = async (status, wasRunning=false) => {
+    const form = get("library-check-form");
+    if (!form) return;
+    const output = get("library-check-result"), bar = get("library-check-progress"), button = form.querySelector("button[type=submit]");
+    const running = status.state==="running";
+    button.disabled = running;
+    bar.hidden = !running;
+    if (running) {
+      const percent = status.total ? Math.floor(status.done*100/status.total) : 0;
+      bar.querySelector("progress").value = percent;
+      bar.querySelector("span").textContent = status.total
+        ? t("libraryCheckProgress").replace("{done}",status.done).replace("{total}",status.total).replace("{percent}",percent)
+        : t("libraryChecking");
+      output.textContent = "";
+      clearTimeout(libraryCheckTimer);
+      libraryCheckTimer = setTimeout(async()=>{ try { await showLibraryCheck(await api("/system/library/check"), true); } catch {} }, 1000);
+      return;
+    }
+    if (status.state==="failed") { output.textContent = t(status.error||"library_check_failed"); return; }
+    if (status.state!=="done" || !wasRunning) return;
+    const result = status.counts||{};
     const labels = {moved:"libraryMoved",missing:"libraryMissing",restored:"libraryRestored",ambiguous:"libraryAmbiguous",incomplete:"libraryIncomplete",repairing:"libraryRepairing"};
     output.textContent = Object.entries(labels).filter(([key])=>result[key])
       .map(([key,label])=>`${result[key]} ${t(label)}`).join(" · ") || t("libraryCheckEmpty");
     await refresh();
+  };
+  bind("library-check-form",async data=>{
+    get("library-check-result").textContent = "";
+    await showLibraryCheck(await api("/system/library/check","POST",{repair:data.has("repair")}), true);
   });
+  api("/system/library/check").then(status=>showLibraryCheck(status, status.state==="running")).catch(()=>{});
   const backupFile = get("backup-file"), restoreButton = get("restore-backup");
   const changeStatus = get("system-change-status"), backupError = get("backup-error");
   const storedRestore = sessionStorage.getItem("gridtube.restoreToken");
@@ -1798,7 +1896,7 @@ async function pollSystem() {
       const date = new Intl.DateTimeFormat(locale,{dateStyle:"short",timeStyle:"medium"});
       history.innerHTML = result.events.length ? `<ul class="system-events">${result.events.map(event=>
         `<li class="${event.severity==="error"?"system-error":event.severity==="warning"?"system-warning":""}"><time>${date.format(event.timestamp*1000)}</time>
-        <strong>${esc(t(event.code))}</strong>${event.detail&&!["backup_restored","backup_restore_failed"].includes(event.code)?`<pre>${esc(event.detail)}</pre>`:""}</li>`).join("")}</ul>` :
+        <strong>${esc(t(event.code))}</strong>${event.code==="download_failed"&&explainError(event.detail)?`<span class="event-explained">${esc(explainError(event.detail))}</span>`:""}${event.detail&&!["backup_restored","backup_restore_failed"].includes(event.code)?`<pre>${esc(event.detail)}</pre>`:""}</li>`).join("")}</ul>` :
         `<p class="note">${t("noActivity")}</p>`;
       history.dataset.rendered = signature;
     }
@@ -3138,7 +3236,7 @@ function organize(item) {
     ${btn("markWatched",t(item.watched?"markUnwatched":"markWatched"),"eye","",item.id)}
     ${btn("ignoreVideo",t(item.ignored?"unignoreVideo":"ignoreVideo"),"eyeOff","",item.id)}
     ${item.state==="ready"?btn("redownloadOptions",t("redownloadOptions"),"download","",item.id):""}
-    </div>${!watchPath()&&orderable(scope)&&sortFor(scope)==="manual"&&item.state==="ready"?`<div class="organize-order" role="group" aria-label="${t("orderPosition")}"><span>${t("orderPosition")}</span>
+    </div>${!watchPath()&&orderable(scope)&&item.state==="ready"?`<div class="organize-order" role="group" aria-label="${t("orderPosition")}"><span>${t("orderPosition")}</span>
     ${[["start","orderStart"],["up","orderUp"],["down","orderDown"],["end","orderEnd"]].map(([to,label])=>btn("moveOrder",t(label),"","",`${to}:${item.id}`)).join("")}</div>`:""}<form id="move">${select("channel",t("move"),[...channels(t("unfiled")),["__new__",t("createChannelOption")]],item.channel_id||"")}
     <button>${t("moveAction")}</button></form>
     <form id="add-to">${select("playlist",t("addTo"),[["",t("choosePlaylist")],...state.playlists.map(p=>[p.id,p.name]),["__new__",t("createPlaylistOption")]],"")}<button>${t("addAction")}</button></form>
@@ -3197,7 +3295,9 @@ async function confirmBulkRemove(kind, id) {
     <p class="note">${t("sharedDeleteHelp")}</p>
     ${collection?.shared?`<strong>${t("sharedVideos")}: ${collection.shared}</strong>`:""}
     ${collection?`<p class="note">${t("collectionKeepHelp")}</p>`:""}
+    ${kind==="playlist"?`<p class="note">${t("playlistOnlyHelp")}</p>`:""}
     <p role="status"></p><p role="alert"></p><div class="system-actions">
+    ${kind==="playlist"?`<button type="submit" value="playlist" class="accent">${icon("library")} ${t("deletePlaylistOnly")}</button>`:""}
     <button type="submit" value="keep" class="danger">${icon("trash")} ${t(collection?"keepCollectionFiles":"keepMedia")}</button>
     <button type="submit" value="disk" class="danger danger-solid">${icon("trash")} ${t(collection?"deleteCollectionFiles":"deleteMedia")}</button></div></form>`);
   get("remove-bulk").onsubmit=async event=>{
@@ -3214,7 +3314,8 @@ async function confirmBulkRemove(kind, id) {
       do {
         status.textContent=t(result?.pending?"cancellingForDelete":"deletingVideos");
         if (result?.pending) await new Promise(resolve=>setTimeout(resolve,1200));
-        result=await api(collection?`/${kind}s/${id}`:"/videos/delete",collection?"DELETE":"POST",{ids,disk});
+        const playlistOnly=event.submitter?.value==="playlist";
+        result=await api(collection?`/${kind}s/${id}`:"/videos/delete",collection?"DELETE":"POST",playlistOnly?{playlist_only:true}:{ids,disk});
       } while (result.pending);
       selectedVideos.clear();
       if (collection) showLibrary("");
@@ -3262,7 +3363,7 @@ async function act(action,value) {
       page=1;rememberLibrary();await loadLibrary();break;
     case "moveOrder": {
       const split=value.indexOf(":");
-      await api("/order","POST",{scope,video_id:value.slice(split+1),to:value.slice(0,split)});
+      await moveInOrder({video_id:value.slice(split+1),to:value.slice(0,split)});
       await refresh();break;
     }
     case "markWatched":

@@ -85,19 +85,26 @@ def parse_clock(value):
     return int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3]) if match else None
 
 
-def stream_durations(path):
-    """Length of the first video and audio stream, read from the file headers; missing when the file does not say."""
+def probe_streams(path):
+    """One ffprobe read of a media file: the kinds of stream it holds (None when it cannot be read) and the length
+    of the first video and audio stream, when the file says."""
     try:
         output = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
                                           "stream=codec_type,duration:stream_tags=DURATION:stream_disposition=attached_pic",
                                           "-of", "json", str(path)], stderr=subprocess.DEVNULL, timeout=30)
-        streams = json.loads(output).get("streams") or []
+        streams = json.loads(output).get("streams")
     except (OSError, subprocess.SubprocessError, ValueError):
-        return {}
-    found = {}
+        return None, {}
+    if not isinstance(streams, list):
+        return None, {}
+    kinds, found = set(), {}
     for stream in streams:
         kind = stream.get("codec_type")
-        if kind not in {"video", "audio"} or kind in found or (stream.get("disposition") or {}).get("attached_pic"):
+        if (stream.get("disposition") or {}).get("attached_pic"):
+            continue
+        if kind:
+            kinds.add(kind)
+        if kind not in {"video", "audio"} or kind in found:
             continue
         try:
             value = float(stream["duration"])
@@ -105,21 +112,17 @@ def stream_durations(path):
             value = parse_clock((stream.get("tags") or {}).get("DURATION"))
         if value and 0 < value < float("inf"):
             found[kind] = value
-    return found
+    return kinds, found
+
+
+def stream_durations(path):
+    """Length of the first video and audio stream, read from the file headers; missing when the file does not say."""
+    return probe_streams(path)[1]
 
 
 def stream_kinds(path):
     """The kinds of stream a media file holds (video, audio), or None when the file cannot be read."""
-    try:
-        output = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
-                                          "-of", "json", str(path)], stderr=subprocess.DEVNULL, timeout=30)
-        streams = json.loads(output).get("streams")
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    if not isinstance(streams, list):
-        return None
-    return {stream.get("codec_type") for stream in streams
-            if not (stream.get("disposition") or {}).get("attached_pic")} - {None}
+    return probe_streams(path)[0]
 
 
 def short_streams(durations, expected):
@@ -138,10 +141,20 @@ def title_key(value):
                    if not unicodedata.combining(char))
 
 
+# Playlists keep private, deleted and members-only entries; they cannot be downloaded, so they are left out.
+HIDDEN_TITLES = {"[private video]", "[deleted video]", "[unavailable video]"}
+HIDDEN_AVAILABILITY = {"private", "needs_auth", "subscriber_only", "premium_only"}
+
+
 def catalog_video(entry, tab=None):
     if not entry or not VIDEO_ID.fullmatch(entry.get("id") or ""):
         return None
     if entry.get("live_status") in {"is_live", "is_upcoming"}:
+        return None
+    title = str(entry.get("title") or "").strip()
+    # YouTube names hidden entries in the catalog language, e.g. "[Vídeo privado]", and gives them no length.
+    if (title.casefold() in HIDDEN_TITLES or entry.get("availability") in HIDDEN_AVAILABILITY
+            or (title.startswith("[") and title.endswith("]") and not entry.get("duration"))):
         return None
     video_id = entry["id"]
     if not tab:
@@ -213,7 +226,8 @@ def read_playlist(playlist_id):
         logging.warning("Could not read playlist %s: %s", playlist_id, exc)
         raise ValueError("playlist_unavailable") from exc
     unique = list({video["id"]: video for video in videos}.values())
-    return {"id": playlist_id, "title": (result.get("title") or playlist_id).strip() or playlist_id, "videos": unique}
+    return {"id": playlist_id, "title": (result.get("title") or playlist_id).strip() or playlist_id, "videos": unique,
+            "channel_url": source_channel_url(result.get("channel_id"))}
 
 
 def playlist_videos(playlist_id):

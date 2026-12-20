@@ -59,6 +59,16 @@ class ManualOrderTests(Library):
         entries = [line for line in m3u.splitlines() if line.endswith(".mp4")]
         self.assertEqual([a if line.endswith("Part 1.mp4") else line.split("/")[-2].split(" ")[0] for line in entries], [a, d, b, c])
 
+    def test_arranging_can_start_from_the_oldest_or_newest_order(self):
+        a, b, c, d = self.ids
+        self.move(video_id=b, to="start", base="oldest")
+        self.assertEqual(self.listed(), [b, d, c, a])
+        self.assertEqual(self.listed("newest"), [a, b, c, d])
+        # Moving again from the newest order starts over from it.
+        self.move(video_id=d, after=a, base="newest")
+        self.assertEqual(self.listed(), [a, d, b, c])
+        self.assertEqual(self.move(video_id=a, to="end", base="random").status_code, 400)
+
     def test_new_videos_go_after_the_arranged_ones(self):
         a, b, c, d = self.ids
         with self.archive.db() as db:

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import collector
 from app import create_app
+from test_library_check import wait_for_check
 
 
 def encode_media(path, video_seconds, audio_seconds):
@@ -126,9 +127,14 @@ class LibraryRepairTests(unittest.TestCase):
         with patch.object(collector, "download", side_effect=download), patch.object(self.archive, "schedule_video_origin"):
             self.archive.capture(dict(self.video()[0]))
 
+    def check(self):
+        self.assertEqual(self.client.post("/api/system/library/check", json={}).status_code, 202)
+        status = wait_for_check(self)
+        self.assertEqual(status["state"], "done", status)
+        return status["counts"]
+
     def test_library_check_flags_a_cut_file_and_a_new_copy_replaces_it(self):
-        result = self.client.post("/api/system/library/check", json={}).json
-        self.assertEqual(result["incomplete"], 1)
+        self.assertEqual(self.check()["incomplete"], 1)
         self.assertEqual(self.video()[1]["media_incomplete"], "download")
         self.assertEqual(self.client.post(f"/api/videos/{self.video_id}/redownload", json={}).status_code, 200)
         self.assertEqual(self.video()[0]["state"], "queued")
@@ -145,10 +151,10 @@ class LibraryRepairTests(unittest.TestCase):
         lengths = collector.stream_durations(self.archive.library / self.folder / "Zelda.mp4")
         self.assertAlmostEqual(lengths["audio"], 30, delta=0.5)
         self.assertEqual([path.name for path in (self.archive.library / "Avulsos").iterdir()], [f"Zelda [{self.video_id}]"])
-        self.assertEqual(self.client.post("/api/system/library/check", json={}).json["incomplete"], 0)
+        self.assertEqual(self.check()["incomplete"], 0)
 
     def test_a_failed_new_copy_keeps_the_current_one(self):
-        self.client.post("/api/system/library/check", json={})
+        self.check()
         self.client.post(f"/api/videos/{self.video_id}/redownload", json={})
         with self.archive.db() as db:
             item = db.execute("UPDATE video SET state='running' WHERE id=? RETURNING *", (self.video_id,)).fetchone()
@@ -159,7 +165,7 @@ class LibraryRepairTests(unittest.TestCase):
         self.assertNotIn("redownloading", meta)
 
     def test_a_new_copy_that_fails_after_reading_youtube_keeps_the_current_one(self):
-        self.client.post("/api/system/library/check", json={})
+        self.check()
         self.client.post(f"/api/videos/{self.video_id}/redownload", json={})
         with self.archive.db() as db:
             item = db.execute("UPDATE video SET state='running' WHERE id=? RETURNING *", (self.video_id,)).fetchone()

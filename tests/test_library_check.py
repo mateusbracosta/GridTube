@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -8,6 +9,15 @@ from unittest.mock import patch
 
 import collector
 from app import create_app
+
+
+def wait_for_check(test):
+    for _ in range(600):
+        status = test.client.get("/api/system/library/check").json
+        if status["state"] != "running":
+            return status
+        time.sleep(0.05)
+    test.fail("the archive check did not finish")
 
 
 class LibraryCheckTests(unittest.TestCase):
@@ -41,8 +51,10 @@ class LibraryCheckTests(unittest.TestCase):
     def check(self):
         # These fixtures are not real media; their integrity is covered in test_download_options.
         response = self.client.post("/api/system/library/check", json={"repair": False})
-        self.assertEqual(response.status_code, 200, response.json)
-        return {key: value for key, value in response.json.items() if key not in {"incomplete", "repairing"}}
+        self.assertEqual(response.status_code, 202, response.json)
+        status = wait_for_check(self)
+        self.assertEqual(status["state"], "done", status)
+        return {key: value for key, value in status["counts"].items() if key not in {"incomplete", "repairing"}}
 
     def add_channel(self, name):
         with self.archive.db() as db:
